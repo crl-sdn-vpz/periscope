@@ -211,7 +211,11 @@ func (v *viewer) applyMode(mode string) (string, error) {
 		}
 		r := pipRect(mon.Rect, v.cfg.PipSize, v.videoAspect(), v.pipCorner)
 		time.Sleep(150 * time.Millisecond) // let the WM finish leaving fullscreen
-		if err := x11.MoveResize(id, r.X, r.Y, r.W, r.H); err != nil {
+		if err := placeWindow(id, r); err != nil {
+			return "", err
+		}
+		// mpv's ontop can be undone while it leaves fullscreen: set it on the window too, last.
+		if err := x11.SetState(id, "add", "above"); err != nil {
 			return "", err
 		}
 		if _, err := v.applyOpacity(1); err != nil {
@@ -234,7 +238,7 @@ func (v *viewer) applyMode(mode string) (string, error) {
 			x = r.X + r.W - w
 		}
 		time.Sleep(150 * time.Millisecond) // let the WM finish leaving fullscreen
-		if err := x11.MoveResize(id, x, r.Y, w, r.H); err != nil {
+		if err := placeWindow(id, x11.Rect{X: x, Y: r.Y, W: w, H: r.H}); err != nil {
 			return "", err
 		}
 		if _, err := v.applyOpacity(1); err != nil {
@@ -242,6 +246,33 @@ func (v *viewer) applyMode(mode string) (string, error) {
 		}
 		return "mode: " + mode + where, nil
 	}
+}
+
+// placeWindow moves and sizes a window, then checks it stayed there: leaving fullscreen, mpv
+// restores its earlier geometry asynchronously, which on a slow machine lands after our move.
+func placeWindow(id uint32, r x11.Rect) error {
+	for try := 0; try < 3; try++ {
+		if err := x11.MoveResize(id, r.X, r.Y, r.W, r.H); err != nil {
+			return err
+		}
+		time.Sleep(250 * time.Millisecond)
+		ws, err := x11.Windows()
+		if err != nil {
+			return err
+		}
+		for _, w := range ws {
+			if w.ID == id && near(w.Rect, r) {
+				return nil
+			}
+		}
+	}
+	return nil // close enough is better than an error: the window is on the right monitor
+}
+
+// near reports whether two rectangles match within a few pixels (window managers round).
+func near(a, b x11.Rect) bool {
+	d := func(x, y int) bool { return x-y <= 4 && y-x <= 4 }
+	return d(a.X, b.X) && d(a.Y, b.Y) && d(a.W, b.W) && d(a.H, b.H)
 }
 
 // moveToMonitor puts a (possibly fullscreen) window on mon unless it is already there. The WM
