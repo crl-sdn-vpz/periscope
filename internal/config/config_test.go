@@ -38,6 +38,9 @@ func TestValidation(t *testing.T) {
 		"bad mode":         func(c *Config) { c.View.DefaultMode = "bogus" },
 		"bad opacity":      func(c *Config) { c.View.OpacitySteps = []float64{1.5} },
 		"bad regex":        func(c *Config) { c.View.OverlayExclude = "(" },
+		"pip too big":      func(c *Config) { c.View.PipSize = 0.9 },
+		"bad corner":       func(c *Config) { c.View.PipCorner = "middle" },
+		"ocr lang inject":  func(c *Config) { c.View.OcrLang = "eng --oem 0" },
 	}
 	for name, mutate := range cases {
 		c := valid()

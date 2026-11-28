@@ -47,12 +47,20 @@ type View struct {
 	OverlayInclude string    `json:"overlay_include"` // regex on WM_CLASS; empty = every window
 	OverlayExclude string    `json:"overlay_exclude"`
 	SplitRatio     float64   `json:"split_ratio"`
+	PipSize        float64   `json:"pip_size"`   // picture-in-picture width, as a share of the monitor's width
+	PipCorner      string    `json:"pip_corner"` // top-left | top-right | bottom-left | bottom-right
+	OcrLang        string    `json:"ocr_lang"`   // tesseract language(s), e.g. eng or eng+spa
 	DefaultMode    string    `json:"default_mode"`
 	Mpv            string    `json:"mpv"`
 }
 
 // Modes are the viewer layouts, in menu/cycle order.
-var Modes = []string{"overlay", "split-left", "split-right", "full"}
+var Modes = []string{"overlay", "split-left", "split-right", "full", "pip"}
+
+// Corners are the picture-in-picture positions, in the order `periscope mode pip` cycles them.
+var Corners = []string{"bottom-right", "bottom-left", "top-left", "top-right"}
+
+var ocrLangRe = regexp.MustCompile(`^[A-Za-z_]+(\+[A-Za-z_]+)*$`)
 
 // Encoders and Captures are the accepted values of Send.Encoder and Send.Capture.
 var (
@@ -83,6 +91,9 @@ func Default() Config {
 			OpacitySteps:   []float64{0.90, 0.75, 0.55, 0.35},
 			OverlayExclude: "kitty|Alacritty|wezterm",
 			SplitRatio:     0.60,
+			PipSize:        0.25,
+			PipCorner:      "bottom-right",
+			OcrLang:        "eng",
 			DefaultMode:    "overlay",
 			Mpv:            "mpv",
 		},
@@ -198,6 +209,15 @@ func (c Config) ValidateView() error {
 	}
 	if v.SplitRatio <= 0.1 || v.SplitRatio >= 0.9 {
 		return fmt.Errorf("view.split_ratio %v must be between 0.1 and 0.9", v.SplitRatio)
+	}
+	if v.PipSize < 0.1 || v.PipSize > 0.6 {
+		return fmt.Errorf("view.pip_size %v must be between 0.1 and 0.6", v.PipSize)
+	}
+	if !slices.Contains(Corners, v.PipCorner) {
+		return fmt.Errorf("view.pip_corner %q must be one of %s", v.PipCorner, strings.Join(Corners, ", "))
+	}
+	if !ocrLangRe.MatchString(v.OcrLang) { // it becomes a tesseract argument
+		return fmt.Errorf("view.ocr_lang %q must be tesseract language codes, e.g. eng or eng+spa", v.OcrLang)
 	}
 	for _, re := range []string{v.OverlayInclude, v.OverlayExclude} {
 		if _, err := regexp.Compile(re); err != nil {

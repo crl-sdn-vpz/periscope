@@ -132,10 +132,17 @@ func (v *viewer) setMode(mode string) (string, error) {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if mode == "pip" && v.mode == "pip" { // pip again: the next corner
+		i := slices.Index(config.Corners, v.pipCorner)
+		v.pipCorner = config.Corners[(i+1)%len(config.Corners)]
+	}
 	if v.x11err != nil {
 		var err error
 		note := ""
 		switch mode {
+		case "pip":
+			err = errors.Join(v.mpv.Set("fullscreen", false), v.mpv.Set("ontop", true))
+			note = " (size and place it with your desktop: " + v.x11err.Error() + ")"
 		case "full":
 			err = errors.Join(v.mpv.Set("fullscreen", true), v.mpv.Set("ontop", true))
 		case "overlay":
@@ -194,6 +201,23 @@ func (v *viewer) applyMode(mode string) (string, error) {
 			return "", err
 		}
 		return "mode: full" + where, nil
+	case "pip":
+		if err := errors.Join(v.mpv.Set("fullscreen", false), v.mpv.Set("ontop", true)); err != nil {
+			return "", err
+		}
+		if err := errors.Join(x11.SetState(id, "remove", "below", "fullscreen"),
+			x11.SetState(id, "remove", "maximized_vert", "maximized_horz")); err != nil {
+			return "", err
+		}
+		r := pipRect(mon.Rect, v.cfg.PipSize, v.videoAspect(), v.pipCorner)
+		time.Sleep(150 * time.Millisecond) // let the WM finish leaving fullscreen
+		if err := x11.MoveResize(id, r.X, r.Y, r.W, r.H); err != nil {
+			return "", err
+		}
+		if _, err := v.applyOpacity(1); err != nil {
+			return "", err
+		}
+		return "mode: pip (" + v.pipCorner + ")" + where + "; pip again for the next corner", nil
 	default: // split-left, split-right
 		if err := errors.Join(v.mpv.Set("ontop", false), v.mpv.Set("fullscreen", false)); err != nil {
 			return "", err
@@ -249,11 +273,20 @@ func (v *viewer) cycleMode() (string, error) {
 	v.mu.Lock()
 	cur := v.mode
 	v.mu.Unlock()
-	next := map[string]string{"overlay": "split-left", "split-left": "full"}[cur]
+	next := map[string]string{"overlay": "split-left", "split-left": "full", "full": "pip"}[cur]
 	if next == "" {
 		next = "overlay"
 	}
 	return v.setMode(next)
+}
+
+// videoAspect is the stream's width/height (16:9 before any video arrives).
+func (v *viewer) videoAspect() float64 {
+	var w, h int
+	if v.mpv.Get("width", &w) != nil || v.mpv.Get("height", &h) != nil || h == 0 {
+		return 16.0 / 9
+	}
+	return float64(w) / float64(h)
 }
 
 // ---- opacity ----------------------------------------------------------------------
