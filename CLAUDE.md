@@ -5,7 +5,8 @@ overlay opacity control for local windows, and full-resolution frame capture to 
 Status: v0.3 Go binary (`periscope`) hardware-tested Windows 11 → Ubuntu/GNOME (X11, two monitors);
 the v0.2 scripts below are legacy (docs/v0.2-scripts.md). README.md is for end users; contributor
 docs live in docs/ (hardware-test.md, adr/). Releases: add a CHANGELOG.md section, tag vX.Y.Z on main,
-then `just release vX.Y.Z` (notes = that section).
+then `just release vX.Y.Z` (notes = that section). Roadmap and progress: docs/roadmap.md (tick items in
+the commit that completes them).
 
 ## Architecture
 
