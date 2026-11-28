@@ -31,14 +31,15 @@ packages, audio. Small ones first; each grouped with the phase it belongs with.
 - [x] Text from the screen: `periscope shot --text [--region]` → OCR with tesseract (optional tool) → clipboard
 
 ### Phase 3: Windows viewer (Windows → Windows, Linux → Windows) 🚧
-- [ ] mpv from winget (`shinchiro.mpv`); check its SRT support in CI
-- [ ] Native window control (user32): feed bottom-most full screen on a chosen monitor; split; full; pip
-- [ ] Overlay opacity on other apps' windows (WS_EX_LAYERED); elevated/UWP windows reported, not faded
-- [ ] Monitors (EnumDisplayMonitors), `screens`, `screen`
-- [ ] Screenshots to the clipboard (PNG + DIB); region and text as on Linux
-- [ ] Start menu entries, optional hotkeys (RegisterHotKey), menu, `uninstall`
-- [ ] Installer `-Role view`: UAC once for a subnet-scoped inbound UDP rule (D4)
-- [ ] CI: Windows viewer e2e on the runner (sender → viewer on one machine)
+- [x] mpv from winget (`shinchiro.mpv`, now an installer: found through App Paths/uninstall entry); SRT checked in CI
+- [x] Native window control (user32, `internal/desk`): feed kept just above the desktop on a chosen monitor; split; full; pip
+- [x] Overlay opacity on other apps' windows (WS_EX_LAYERED + a window prop, restorable after a crash); elevated/Store windows reported, not faded
+- [x] Monitors (EnumDisplayMonitors), `screens`, `screen`
+- [x] Screenshots to the clipboard (PNG + DIB); region (native selection overlay) and text (Tesseract via winget, not in CI)
+- [x] Start menu entries, menu, `uninstall`, toast notifications. Hotkeys moved to phase 5 (one shortcut system)
+- [x] Installer `-Role view`: UAC once for an inbound UDP rule for mpv, local subnet only (D4)
+- [x] CI: Windows viewer e2e on the runner (tests/windows-viewer.ps1: sender → viewer on one machine)
+- [ ] Hardware test on a real Windows viewer (docs/hardware-test.md: Windows viewer)
 - [ ] Release v0.4.0
 
 ## v0.5: Device 1 controls Device N
@@ -52,6 +53,7 @@ packages, audio. Small ones first; each grouped with the phase it belongs with.
 ### Phase 5: remote shortcuts ⬜
 - [ ] `send.shortcuts`: action → key combo or mouse button (Middle, Back, Forward, extra buttons)
 - [ ] Windows: RegisterHotKey + low-level mouse hook (buttons swallowed)
+- [ ] The same shortcut system for local viewer actions on Windows (no hotkeys there yet)
 - [ ] Linux: native grabs via xgb (D2); desktop shortcuts calling `periscope remote <action>` as fallback
 - [ ] `periscope shortcuts test`: report combos another program owns
 

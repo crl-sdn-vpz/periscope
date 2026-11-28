@@ -60,6 +60,10 @@ dist:
 test-pair http_port="8000":
     scripts/test-pair.sh {{http_port}}
 
+# The same for Linux -> Windows: a Windows viewer, this Linux as the sender
+test-pair-windows-view http_port="8000":
+    scripts/test-pair.sh windows-view {{http_port}}
+
 # Publish dist/ as a GitHub release for an existing tag (external write: needs the owner's OK)
 release tag: dist
     git rev-parse -q --verify "refs/tags/{{tag}}" >/dev/null || { echo "tag {{tag}} doesn't exist"; exit 1; }
