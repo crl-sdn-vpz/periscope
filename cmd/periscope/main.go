@@ -63,7 +63,7 @@ On the device watching:
   periscope test                  start the viewer and play a local test pattern into it
   periscope pair                  print the one-line install command for the sending device
   periscope logs [view|mpv|send|ffmpeg] [-n N] [-f]   show (or follow) a log
-  periscope bind-gnome            register GNOME hotkeys (Super+Shift+V/S/A/P/M/O/N)
+  periscope bind-gnome [--send]   register GNOME hotkeys: viewer Super+Shift+V/S/A/P/M/O/N; --send: Super+Shift+B
 
 Setup:
   periscope config init [--target-host H] [--port N] [--passphrase P]
@@ -148,7 +148,7 @@ func run(ctx context.Context, args []string) (string, error) {
 	case "config":
 		return cmdConfig(rest)
 	case "bind-gnome":
-		return cmdBindGnome()
+		return cmdBindGnome(rest)
 	case "logs":
 		return cmdLogs(ctx, rest)
 	case "uninstall":
@@ -616,11 +616,15 @@ func cmdSend(ctx context.Context, args []string) (string, error) {
 			return stopSender()
 		case "start":
 			args = append([]string{"--detach"}, args[1:]...)
-		case "toggle": // one shortcut/hotkey for both directions
+		case "toggle": // one launcher/hotkey for both directions; they have no terminal: notify
 			if _, err := callSender("status"); err == nil {
-				return stopSender()
+				out, err := stopSender()
+				notifyResult("periscope sender stopped", out, err)
+				return out, err
 			}
-			args = append([]string{"--detach"}, args[1:]...)
+			out, err := cmdSend(ctx, append([]string{"--detach"}, args[1:]...))
+			notifyResult("periscope sender started", out, err)
+			return out, err
 		}
 	}
 	fs := flag.NewFlagSet("send", flag.ContinueOnError)
@@ -747,13 +751,27 @@ func cmdMenu() error {
 		{Key: 's', Section: "capture", Label: "Screenshot → clipboard", Run: shot()},
 		{Key: 'a', Section: "capture", Label: "Screenshot → copy path", Run: shot("--path")},
 	}
+	// A computer configured to send (Linux → Linux, or both roles) also gets its sender here.
+	if c, err := loadConfig(); err == nil && c.Send.TargetHost != "" {
+		items = append(items, menu.Item{Key: 'b', Section: "sender", Label: "Start or stop sending",
+			Run: func() (string, error) { return cmdSend(context.Background(), []string{"toggle"}) }})
+	}
 	status := func() string { return ui.Status(ui.Out, cmdStatus()) }
 	return menu.Run("periscope "+version, "viewer · see another screen through your windows", items, status, 2*time.Second)
 }
 
 // ---- GNOME hotkeys ----------------------------------------------------------------
 
-func cmdBindGnome() (string, error) {
+// notifyResult shows a desktop notification for an action started without a terminal.
+func notifyResult(title, out string, err error) {
+	if err != nil {
+		notify("periscope", err.Error())
+		return
+	}
+	notify(title, out)
+}
+
+func cmdBindGnome(args []string) (string, error) {
 	if _, err := exec.LookPath("gsettings"); err != nil {
 		return "", errors.New("gsettings not found (not GNOME?)")
 	}
@@ -771,6 +789,11 @@ func cmdBindGnome() (string, error) {
 		{"periscope-mode", "periscope: cycle layout", "mode cycle", "<Super><Shift>m"},
 		{"periscope-opacity", "periscope: cycle overlay opacity", "opacity cycle", "<Super><Shift>o"},
 		{"periscope-screen", "periscope: feed to next monitor", "screen next", "<Super><Shift>n"},
+	}
+	if len(args) > 0 && args[0] == "--send" { // a sending computer: just start/stop
+		binds = binds[:0]
+		binds = append(binds, struct{ id, name, args, key string }{
+			"periscope-send-toggle", "periscope: start or stop the sender", "send toggle", "<Super><Shift>b"})
 	}
 	cur, err := exec.Command("gsettings", "get", schema, "custom-keybindings").Output()
 	if err != nil {

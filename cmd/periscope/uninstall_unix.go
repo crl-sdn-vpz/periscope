@@ -31,6 +31,8 @@ func uninstallPlan(keepConfig bool) ([]removal, []string, error) {
 		filepath.Join(data, "applications", "periscope-toggle.desktop"),
 		filepath.Join(data, "applications", "periscope-menu.desktop"),
 		filepath.Join(data, "applications", "periscope-uninstall.desktop"),
+		filepath.Join(data, "applications", "periscope-send-toggle.desktop"),
+		filepath.Join(data, "applications", "periscope-send-status.desktop"),
 		filepath.Join(data, "icons", "hicolor", "256x256", "apps", "periscope.png"),
 	} {
 		if exists(f) {

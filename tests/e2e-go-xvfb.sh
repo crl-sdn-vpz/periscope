@@ -163,6 +163,41 @@ shot=$(view shot --no-clip 2>/dev/null)
 [[ "$(png_size "$shot")" == "1920x1080" ]] && ok "second screenshot res" || fail "second screenshot $(png_size "$shot")"
 send send stop >/dev/null; wait_for 5 bash -c '! pgrep -f "$FF_RE"'
 
+echo "== Linux → Linux: a real x11grab sender, one monitor of two"
+# A second X display plays the sending Linux machine: red on its left half (monitor 0), blue on its
+# right half (monitor 1). Its own xrandr shim reports those halves as two monitors.
+SEND_DISPLAY="" SENDX=""
+for n in $(seq 140 199); do   # a free display number, as xvfb-run -a finds one
+    [[ -e "/tmp/.X$n-lock" ]] && continue
+    Xvfb ":$n" -screen 0 1600x900x24 -nolisten tcp >/dev/null 2>&1 & SENDX=$!
+    sleep 1
+    if kill -0 "$SENDX" 2>/dev/null; then SEND_DISPLAY=":$n"; break; fi
+done
+[[ -n $SEND_DISPLAY ]] && ok "second display $SEND_DISPLAY" || fail "no free display for the sender"
+ffmpeg -hide_banner -loglevel error -y -f lavfi -i "color=c=red:s=800x900" -f lavfi -i "color=c=blue:s=800x900" \
+    -filter_complex hstack -frames:v 1 "$TMP/halves.png"
+DISPLAY=$SEND_DISPLAY mpv --really-quiet --fs --no-border --no-osc --cursor-autohide=always \
+    --image-display-duration=inf "$TMP/halves.png" & HALVES=$!
+mkdir -p "$TMP/sendshim"
+printf '#!/bin/sh\nprintf " 0: +*left 800/211x900/238+0+0  left\\n 1: +right 800/211x900/238+800+0  right\\n"\n' > "$TMP/sendshim/xrandr"
+chmod +x "$TMP/sendshim/xrandr"
+X11_CFG="$TMP/x11.json"
+cp "$SEND_CFG" "$X11_CFG"
+x11send() { env DISPLAY="$SEND_DISPLAY" PATH="$TMP/sendshim:$PATH" PERISCOPE_CONFIG="$X11_CFG" "$P" "$@"; }
+x11send config set send.capture x11grab >/dev/null
+x11send config set send.max_width 0 >/dev/null
+x11send config set send.monitor 1 >/dev/null
+sleep 1
+check "x11grab sender starts"           x11send send --detach
+wait_for 15 receiving 800x900 && ok "receiving one monitor (800x900)" || fail "not 800x900: $(view status | sed -n 3p)"
+shot=$(view shot --no-clip 2>/dev/null)
+rgb=$(ffmpeg -v error -i "$shot" -vf "crop=1:1:400:450,format=rgb24" -f rawvideo - | od -An -tu1 | tr -s ' ')
+read -r r _ b <<<"$rgb"
+(( ${b:-0} > 180 && ${r:-255} < 80 )) && ok "it is monitor 1 (blue: $rgb)" || fail "wrong part of the screen: rgb $rgb"
+grep -q "capturing monitor 1: right" "$STATE/sender.log" && ok "sender logs the monitor" || fail "sender.log has no monitor line"
+x11send send stop >/dev/null
+kill "$HALVES" "$SENDX" 2>/dev/null
+
 echo "== send toggle"
 check "toggle starts the sender"        bash -c "PERISCOPE_CONFIG='$SEND_CFG' '$P' send toggle && PERISCOPE_CONFIG='$SEND_CFG' '$P' send status"
 check "toggle stops it"                 bash -c "PERISCOPE_CONFIG='$SEND_CFG' '$P' send toggle; sleep 1; ! PERISCOPE_CONFIG='$SEND_CFG' '$P' send status"

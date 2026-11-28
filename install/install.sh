@@ -77,8 +77,10 @@ if [[ $role == view ]]; then
     apt="mpv wmctrl xdotool x11-utils x11-xserver-utils xclip wl-clipboard libnotify-bin"
     dnf="mpv wmctrl xdotool xprop xrandr xclip wl-clipboard libnotify"
     pac="mpv wmctrl xdotool xorg-xprop xorg-xrandr xclip wl-clipboard libnotify"
-else
-    apt="ffmpeg" dnf="ffmpeg" pac="ffmpeg"
+else  # capture (ffmpeg), the monitor layout (xrandr), notifications from the start/stop launcher
+    apt="ffmpeg x11-xserver-utils libnotify-bin"
+    dnf="ffmpeg xrandr libnotify"
+    pac="ffmpeg xorg-xrandr libnotify"
 fi
 step "Installing dependencies"
 if   command -v apt-get >/dev/null; then sudo apt-get update -q && sudo apt-get install -y $apt
@@ -119,60 +121,57 @@ if [[ $role == view ]]; then
         fi
         sudo firewall-cmd --reload
     fi
-    # App-grid launchers (Activities / app menu; right-click > Pin to Dash to keep them handy).
-    share="${XDG_DATA_HOME:-$HOME/.local/share}"
-    apps="$share/applications"
-    mkdir -p "$apps"
-    icon=video-display
-    # The icon is checked against SHA256SUMS like the binary; without a matching entry it's skipped.
-    if curl -fsSL "$base/periscope.png" -o "$tmp/periscope.png" 2>/dev/null &&
-        isum=$(grep ' periscope\.png$' "$tmp/SHA256SUMS") &&
-        (cd "$tmp" && sha256sum -c --quiet - <<<"$isum") >/dev/null 2>&1; then
-        install -D -m 644 "$tmp/periscope.png" "$share/icons/hicolor/256x256/apps/periscope.png"
-        icon=periscope
-    fi
-    # Desktop-entry quoting: a path with spaces in double quotes; one with characters that need more
-    # escaping falls back to the command name (found through PATH).
-    case "$p" in
-        *[\"\`\$\\]*) exec_p=periscope ;;
-        *) exec_p="\"$p\"" ;;
-    esac
-    cat > "$apps/periscope-toggle.desktop" <<DESKTOP
+fi
+
+# App-grid launchers (Activities / app menu; right-click > Pin to Dash to keep them handy).
+share="${XDG_DATA_HOME:-$HOME/.local/share}"
+apps="$share/applications"
+mkdir -p "$apps"
+icon=video-display
+# The icon is checked against SHA256SUMS like the binary; without a matching entry it's skipped.
+if curl -fsSL "$base/periscope.png" -o "$tmp/periscope.png" 2>/dev/null &&
+    isum=$(grep ' periscope\.png$' "$tmp/SHA256SUMS") &&
+    (cd "$tmp" && sha256sum -c --quiet - <<<"$isum") >/dev/null 2>&1; then
+    install -D -m 644 "$tmp/periscope.png" "$share/icons/hicolor/256x256/apps/periscope.png"
+    icon=periscope
+fi
+# Desktop-entry quoting: a path with spaces in double quotes; one with characters that need more
+# escaping falls back to the command name (found through PATH).
+case "$p" in
+    *[\"\`\$\\]*) exec_p=periscope ;;
+    *) exec_p="\"$p\"" ;;
+esac
+launcher() {  # launcher <file> <name> <comment> <arguments> <terminal true|false>
+    cat > "$apps/$1.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Periscope: start or stop viewer
-Comment=Start the periscope viewer, or stop it and make your windows solid again
-Exec=$exec_p toggle
+Name=$2
+Comment=$3
+Exec=$exec_p $4
 Icon=$icon
-Terminal=false
+Terminal=$5
 Categories=Utility;
 DESKTOP
-    cat > "$apps/periscope-uninstall.desktop" <<DESKTOP
-[Desktop Entry]
-Type=Application
-Name=Periscope: uninstall
-Comment=Remove periscope from this computer (asks first)
-Exec=$exec_p uninstall --pause
-Icon=$icon
-Terminal=true
-Categories=Utility;
-DESKTOP
-    cat > "$apps/periscope-menu.desktop" <<DESKTOP
-[Desktop Entry]
-Type=Application
-Name=Periscope menu
-Comment=Control the periscope viewer from a terminal menu
-Exec=$exec_p menu
-Icon=$icon
-Terminal=true
-Categories=Utility;
-DESKTOP
+}
+launcher periscope-uninstall "Periscope: uninstall" "Remove periscope from this computer (asks first)" "uninstall --pause" true
+if [[ $role == view ]]; then
+    launcher periscope-toggle "Periscope: start or stop viewer" \
+        "Start the periscope viewer, or stop it and make your windows solid again" toggle false
+    launcher periscope-menu "Periscope menu" "Control the periscope viewer from a terminal menu" menu true
     step "Added app launchers: 'Periscope: start or stop viewer', 'Periscope menu', 'Periscope: uninstall'"
-    # stdin is this script when piped from curl, so the question goes to the terminal.
-    if [[ "${XDG_CURRENT_DESKTOP:-}" == *GNOME* ]] && { : </dev/tty; } 2>/dev/null; then
-        read -r -p "Register GNOME hotkeys (Super+Shift+V/S/A/P/M/O/N)? [Y/n] " a </dev/tty
-        [[ ${a:-y} =~ ^[Yy]$ ]] && "$p" bind-gnome
-    fi
+    hotkeys="Super+Shift+V/S/A/P/M/O/N" bind=()
+else
+    launcher periscope-send-toggle "Periscope: start or stop sending" \
+        "Start sending this screen to the viewer, or stop" "send toggle" false
+    launcher periscope-send-status "Periscope: sender status" "Is this computer sending its screen?" \
+        "send status --pause" true
+    step "Added app launchers: 'Periscope: start or stop sending', 'Periscope: sender status', 'Periscope: uninstall'"
+    hotkeys="Super+Shift+B starts/stops sending" bind=(--send)
+fi
+# stdin is this script when piped from curl, so the question goes to the terminal.
+if [[ "${XDG_CURRENT_DESKTOP:-}" == *GNOME* ]] && { : </dev/tty; } 2>/dev/null; then
+    read -r -p "Register GNOME hotkeys ($hotkeys)? [Y/n] " a </dev/tty
+    [[ ${a:-y} =~ ^[Yy]$ ]] && "$p" bind-gnome "${bind[@]}"
 fi
 
 [[ ":$PATH:" == *":$HOME/.local/bin:"* ]] || warn "Add ~/.local/bin to your PATH"
@@ -190,5 +189,6 @@ elif [[ $role == view ]]; then
     printf '%s✓ Ready.%s Control it with %speriscope menu%s, Super+Shift+V or the app grid.\n' "$teal" "$off" "$bold" "$off"
 else
     "$p" send --detach
-    echo "Check it with: periscope send status"
+    echo
+    printf '%s✓ Sending.%s Start/stop it with the app grid (Periscope: start or stop sending) or Super+Shift+B.\n' "$teal" "$off"
 fi
