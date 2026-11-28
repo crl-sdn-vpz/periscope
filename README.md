@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/crl-sdn-vpz/periscope/actions/workflows/ci.yml"><img src="https://github.com/crl-sdn-vpz/periscope/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/send-Windows%20%7C%20Linux-46e3d0" alt="Send from Windows or Linux">
-  <img src="https://img.shields.io/badge/view-Linux-46e3d0" alt="View on Linux">
+  <img src="https://img.shields.io/badge/view-Linux%20%7C%20Windows-46e3d0" alt="View on Linux or Windows">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-ffc93d" alt="MIT license"></a>
 </p>
 
@@ -70,7 +70,7 @@ drives [ffmpeg](https://ffmpeg.org) and mpv.
 
 | | Send (be watched) | View (watch) |
 |---|---|---|
-| **Windows 10 21H2+ / 11** | ✅ | planned |
+| **Windows 10 21H2+ / 11** | ✅ | ✅ all features (Store and administrator apps aren't faded) |
 | **Linux, X11 session** | ✅ | ✅ all features |
 | **Linux, Wayland session** | planned | ✅ streaming and screenshots; overlay opacity and window placement need X11 |
 | **macOS** | planned | planned |
@@ -80,17 +80,28 @@ drives [ffmpeg](https://ffmpeg.org) and mpv.
 Both computers must be on the same network. Install the **viewer** first; it prints the command for
 the other computer.
 
-### 1. The watching computer (Linux)
+### 1. The watching computer
+
+**Linux** (terminal):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/crl-sdn-vpz/periscope/main/install/install.sh | bash
 ```
 
-This installs `periscope` to `~/.local/bin`, plus mpv, the X11 helpers, slop (to select a region) and
+**Windows** (PowerShell, as your normal user):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/crl-sdn-vpz/periscope/main/install/install.ps1))) -Role view"
+```
+
+On Linux this installs `periscope` to `~/.local/bin`, plus mpv, the X11 helpers, slop (to select a region) and
 tesseract (to read text) from your package manager
 (it asks for `sudo`). It also creates a config with a random passphrase, opens the UDP port if `ufw`
 or `firewalld` is active, adds app launchers, offers GNOME hotkeys and starts the viewer. Last, it
-prints the command for the other computer:
+prints the command for the other computer. On Windows it installs periscope and mpv (through winget),
+asks **once** for administrator rights to add a Windows Firewall rule (for mpv, the periscope port,
+your local network only; add `-NoFirewall` to skip it), adds a **Periscope** folder to the Start menu
+and starts the viewer, then prints the same command:
 
 <p align="center"><img src="docs/img/pair.svg" alt="periscope pair prints a PowerShell command and a Linux command that install and start the sender with this machine's address and passphrase"></p>
 
@@ -122,9 +133,9 @@ on the sender.
 
 ## Using it
 
-### On the watching computer (Linux)
+### On the watching computer
 
-`periscope menu` is the control center: arrows or j/k and Enter, or one key per action.
+`periscope menu` (Windows: Start menu → **Periscope - Menu**) is the control center: arrows or j/k and Enter, or one key per action.
 
 <p align="center"><img src="docs/img/menu.svg" alt="periscope menu: a status box (viewer running in overlay mode, stream receiving 1920x1080) and actions grouped as viewer, layout, monitor, overlay and capture"></p>
 
@@ -155,6 +166,11 @@ monitor the feed uses: `periscope screens` lists them and `periscope screen next
 | Feed to the next monitor | **Super+Shift+N** | `periscope screen <n\|next> [--default]` · `n` `d` |
 | Status | | `periscope status` |
 
+On **Windows**, the Start menu has **Periscope - Start or stop viewer**, **Menu** and **Status**;
+every command in the table works in PowerShell or a command prompt. There are no global hotkeys
+on Windows yet (customizable shortcuts are coming); to give a Start menu entry one: right-click →
+*Open file location* → *Properties* → *Shortcut key*.
+
 Change the hotkeys in GNOME Settings → Keyboard → Keyboard Shortcuts → Custom Shortcuts (they are
 named `periscope: …`). On other desktops, bind the commands to keys of your choice.
 
@@ -165,8 +181,15 @@ that part of the other screen, at its full resolution (black bars around the fee
 `--text` reads the text in the screenshot (OCR, with tesseract) and copies the text instead: handy
 for error messages, logs or anything you'd otherwise retype. Both work in any layout. For other
 languages, install tesseract's language data and `periscope config set view.ocr_lang eng+spa`.
+On Windows, `--region` dims the screens and you drag the rectangle (Esc cancels), and `--text`
+needs Tesseract once: `winget install UB-Mannheim.TesseractOCR`.
 
-Screenshots are saved to `~/Pictures/periscope/` (`latest.png` always points at the newest) at the
+**Windows notes.** Overlay fades other apps' windows on the feed's monitor, except apps running as
+administrator and Store apps, which Windows doesn't let another app change (`periscope windows`
+lists them). Screenshots go to the clipboard both as PNG and as a bitmap, so any app can paste them.
+
+Screenshots are saved to `~/Pictures/periscope/` (Windows: your *Pictures\periscope* folder;
+`latest.png` always points at the newest) at the
 other screen's full resolution, whatever the size of the feed on your screen.
 
 ### On the computer being shown (Windows)
@@ -270,6 +293,8 @@ local users in the process list) and how to report a vulnerability are in [SECUR
 | `shot --text` finds no text or reads it badly | Select just the text with `--region`, and check `view.ocr_lang` matches the language (its tesseract data must be installed: `tesseract --list-langs`). |
 | Opacity/peek seem to do nothing | `periscope windows` lists every window and whether it is faded, solid (on another monitor) or skipped (and why). Fading works in overlay mode, on the feed's monitor. |
 | Windows stay translucent | `periscope stop` makes them solid again, even after a crash. |
+| Windows: the viewer stays on `waiting for the sender` | Check the rule in Windows Defender Firewall → Advanced → Inbound rules → *Periscope viewer* (re-running the installer recreates it). |
+| Windows: one window doesn't fade | `periscope windows` says why: apps running as administrator and Store apps can't be faded by another app. |
 | Overlay and split do nothing | You're on Wayland: log into the "on Xorg" session for those. |
 | `ddagrab` errors on Windows | Update ffmpeg (`winget upgrade Gyan.FFmpeg`) or `periscope config set send.capture gdigrab`. |
 | Windows Defender or SmartScreen warns about `periscope.exe` | Releases aren't code-signed yet. Check the download against `SHA256SUMS` (the installer does), or build it yourself. |
@@ -308,7 +333,8 @@ passphrase, logs, launchers or Start menu entries, the icon, the GNOME hotkeys a
 scripts).
 
 It leaves alone what other software may use: mpv and ffmpeg (remove them with your package manager,
-or `winget uninstall Gyan.FFmpeg`) and the firewall rule (`sudo ufw delete allow 9000/udp`).
+or `winget uninstall Gyan.FFmpeg` / `shinchiro.mpv`) and the firewall rule (`sudo ufw delete allow 9000/udp`;
+Windows, as administrator: `Remove-NetFirewallRule -DisplayName 'Periscope viewer'`).
 
 <details>
 <summary>By hand, if the <code>periscope</code> command is already gone</summary>
@@ -326,8 +352,9 @@ or `winget uninstall Gyan.FFmpeg`) and the firewall rule (`sudo ufw delete allow
 
 - **Remote control of the sender from the viewer** (start/stop, switch monitor, quality), over an
   authenticated channel, and lossless snapshots on demand.
-- **More platforms:** view on Windows and macOS, send from macOS, full Wayland support.
-- Region screenshots, multiple sources, a capture-card input.
+- **Device 1 controls Device N:** customizable shortcuts (keys or mouse buttons) that act on the
+  other computer, LAN discovery, then a remote-input mode and clipboard text sync.
+- **More platforms:** macOS, full Wayland support. Several senders and viewers, audio.
 
 The plan and its progress: [docs/roadmap.md](docs/roadmap.md). The design is in
 [docs/adr/0001](docs/adr/0001-go-cross-platform-core.md).

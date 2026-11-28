@@ -2,7 +2,8 @@
 
 Screen streaming from a Windows host to a Linux viewer. The viewer adds layout modes,
 overlay opacity control for local windows, and full-resolution frame capture to the clipboard.
-Status: v0.3 Go binary (`periscope`) hardware-tested Windows 11 → Ubuntu/GNOME (X11, two monitors);
+Status: v0.3 Go binary (`periscope`) hardware-tested Windows 11 → Ubuntu/GNOME (X11, two monitors); the
+Windows viewer (v0.4, tests/windows-viewer.ps1 on the CI runner) awaits a hardware test;
 the v0.2 scripts below are legacy (docs/v0.2-scripts.md). README.md is for end users; contributor
 docs live in docs/ (hardware-test.md, adr/). Releases: add a CHANGELOG.md section, tag vX.Y.Z on main,
 then `just release vX.Y.Z` (notes = that section). Roadmap and progress: docs/roadmap.md (tick items in
@@ -74,6 +75,12 @@ internal/sender|viewer  role daemons: supervise ffmpeg/mpv, serve the control so
 internal/control        one JSON request/response per connection over AF_UNIX (also on Windows 10+)
 internal/supervise      restart with backoff; proc ties children to us (Pdeathsig / kill-on-close job object)
 internal/mpv | x11      mpv args + JSON IPC client (request_id) | wmctrl/xprop/xrandr/xdotool wrappers
+internal/desk           the window-system seam the viewer uses: desk_unix → x11; desk_windows → user32 (EnumWindows,
+                        EnumDisplayMonitors sorted by DISPLAYn, opacity = WS_EX_LAYERED + a "periscope.faded" window
+                        prop holding what to restore, so `stop` works after a crash; "below" = WS_EX_NOACTIVATE + z-order
+                        just above Progman/WorkerW, re-asserted by reconcile via KeepBelow; Locked = elevated/Store apps).
+                        select_* = region picker (slop / native dimmed overlay). Process is per-monitor DPI aware v2.
+                        mpv IPC on Windows: random named pipe (mpv.IPCPath/Dial, overlapped handle so deadlines work)
 viewer/geometry.go      pure geometry: pipRect (corner, size, video aspect), sourceRegion (screen rect → source
                         pixels via mpv osd-dimensions bars); region.go crops the PNG (stdlib image/png)
                         mpv runs with WAYLAND_DISPLAY=<nonexistent> in X11 mode (WSLg has both displays)

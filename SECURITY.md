@@ -18,10 +18,10 @@ that picture, the shared passphrase, and the two computers themselves.
 |---|---|
 | **Stream** | SRT's built-in AES-128 encryption, keyed from the shared passphrase (PBKDF2). Encryption is *enforced*: a peer without the passphrase, or with a different one, is refused, never served in clear. |
 | **Who can send to the viewer** | Only a sender with the passphrase. The default passphrase is 32 random letters and digits; your own must be 10–79 characters. |
-| **Network exposure** | The viewer listens on UDP (default 9000). The installer opens that port in ufw/firewalld for the **local subnet only**, not for any address. The viewer never sends the screen anywhere; only senders send. |
+| **Network exposure** | The viewer listens on UDP (default 9000). The installer opens that port in ufw/firewalld for the **local subnet only**, not for any address; on Windows, one firewall rule allows only mpv, only that UDP port, only from the local subnet (created once with administrator rights). The viewer never sends the screen anywhere; only senders send. |
 | **Passphrase at rest** | The config file is readable only by your user (mode 0600 on Linux; your private `%APPDATA%` on Windows). `periscope config show` masks it. |
 | **Passphrase in use** | The viewer gives it to mpv through a private options file (mode 0600, deleted on stop), not on mpv's command line. Logs and status messages are redacted. |
-| **Local control** | The viewer and sender take commands on Unix sockets in a per-user directory (`$XDG_RUNTIME_DIR/periscope`, `%LOCALAPPDATA%\periscope`) that periscope checks is private: not a symlink, owned by you, mode 0700. mpv's own control socket lives there too. |
+| **Local control** | The viewer and sender take commands on Unix sockets in a per-user directory (`$XDG_RUNTIME_DIR/periscope`, `%LOCALAPPDATA%\periscope`) that periscope checks is private: not a symlink, owned by you, mode 0700. mpv's own control socket lives there too (on Windows, mpv has no Unix sockets: it gets a named pipe with a random name per run, so no other local user can claim it first). |
 | **Decoding untrusted data** | mpv runs with `--no-config --load-scripts=no --ytdl=no`, so your personal mpv settings and scripts don't run inside the process that decodes network video. |
 | **Screenshots** | Saved at mode 0600 (new screenshot folders are 0700). |
 | **Downloads** | The installers download over HTTPS from GitHub Releases and check the binary and the icons against the release's `SHA256SUMS` before installing. |
