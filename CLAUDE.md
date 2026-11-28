@@ -61,7 +61,9 @@ Go binary (v0.3, ADR docs/adr/0001; replaces the scripts once released and teste
 ```
 cmd/periscope/          CLI: every command returns (string, error) so `menu` reuses them
 internal/config         JSON config (os.UserConfigDir()/periscope/config.json or $PERISCOPE_CONFIG), Validate*, Get/Set
-internal/ffargs         sender ffmpeg args; golden test pins parity with windows/sender.ps1 Build-Args
+internal/ffargs         sender ffmpeg args; golden test pins parity with windows/sender.ps1 Build-Args.
+                        x11grab captures one monitor (Region from x11.MonitorAt(send.monitor), computed once
+                        at sender start); refuses XDG_SESSION_TYPE=wayland
 internal/sender|viewer  role daemons: supervise ffmpeg/mpv, serve the control socket (send.sock / view.sock)
                         viewer/layout.go: modes, feed monitor (`screen`), opacity only for windows centered
                         on the feed's monitor, reconciled every 1 s and on _NET_CLIENT_LIST changes.

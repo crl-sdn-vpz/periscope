@@ -3,6 +3,20 @@
 All notable changes to periscope. Versions follow [semantic versioning](https://semver.org/);
 the release notes on GitHub are this file's section for the version.
 
+## [Unreleased]
+
+### Added
+- **Linux → Linux:** a Linux sender now sends one monitor (`send.monitor`, numbered as in
+  `periscope screens`) instead of the whole X screen, and starts and stops without a terminal: app
+  launchers *Periscope: start or stop sending* and *Periscope: sender status*, GNOME hotkey
+  Super+Shift+B (`periscope bind-gnome --send`), a notification on each toggle, and a menu entry on
+  computers that are both viewer and sender.
+
+### Changed
+- Sending from a Wayland session is refused with a clear message (x11grab would send a mostly
+  black picture there).
+- `install/install.sh --role send` also installs xrandr and notify-send.
+
 ## [v0.3.0] - 2026-11-28
 
 The first release of `periscope`, a single binary that replaces the v0.2 scripts.
