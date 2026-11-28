@@ -16,13 +16,22 @@ func TestPipRect(t *testing.T) {
 		"top-right":    {X: 1920 + 2560 - 640 - 32, Y: 32, W: 640, H: 360},
 	}
 	for corner, want := range cases {
-		if got := pipRect(mon, 0.25, 16.0/9, corner); got != want {
+		if got := pipRect(mon, 0.25, 16.0/9, corner, x11.Extents{}); got != want {
 			t.Errorf("%s: %+v, want %+v", corner, got, want)
 		}
 	}
 	// A portrait source wider than the monitor allows is limited by height.
-	if got := pipRect(x11.Rect{W: 1000, H: 400}, 0.6, 0.5, "top-left"); got.H != 400-64 || got.W != 168 {
+	if got := pipRect(x11.Rect{W: 1000, H: 400}, 0.6, 0.5, "top-left", x11.Extents{}); got.H != 400-64 || got.W != 168 {
 		t.Errorf("tall source: %+v", got)
+	}
+}
+
+func TestPipRectKeepsDecorationsOnScreen(t *testing.T) {
+	mon := x11.Rect{W: 1280, H: 1440}
+	got := pipRect(mon, 0.25, 16.0/9, "bottom-right", x11.Extents{Left: 2, Right: 2, Top: 38, Bottom: 2})
+	// The client stays 320x180; the frame (324x220) ends pipMargin from the monitor's edges.
+	if got != (x11.Rect{X: 1280 - 324 - 32, Y: 1440 - 220 - 32, W: 320, H: 180}) {
+		t.Fatalf("got %+v", got)
 	}
 }
 

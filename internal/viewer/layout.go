@@ -209,7 +209,7 @@ func (v *viewer) applyMode(mode string) (string, error) {
 			x11.SetState(id, "remove", "maximized_vert", "maximized_horz")); err != nil {
 			return "", err
 		}
-		r := pipRect(mon.Rect, v.cfg.PipSize, v.videoAspect(), v.pipCorner)
+		r := pipRect(mon.Rect, v.cfg.PipSize, v.videoAspect(), v.pipCorner, x11.FrameExtents(id))
 		time.Sleep(150 * time.Millisecond) // let the WM finish leaving fullscreen
 		if err := placeWindow(id, r); err != nil {
 			return "", err
@@ -232,11 +232,14 @@ func (v *viewer) applyMode(mode string) (string, error) {
 			return "", err
 		}
 		r := mon.Rect
+		ext := x11.FrameExtents(id) // decorations, if the WM adds any, must fit in the share too
 		w := int(float64(r.W) * v.cfg.SplitRatio)
 		x := r.X
 		if mode == "split-right" {
 			x = r.X + r.W - w
 		}
+		w -= ext.Left + ext.Right
+		r.H -= ext.Top + ext.Bottom
 		time.Sleep(150 * time.Millisecond) // let the WM finish leaving fullscreen
 		if err := placeWindow(id, x11.Rect{X: x, Y: r.Y, W: w, H: r.H}); err != nil {
 			return "", err

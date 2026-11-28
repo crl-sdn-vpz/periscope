@@ -39,6 +39,15 @@ func TestParseInfo(t *testing.T) {
 	}
 }
 
+func TestParseExtents(t *testing.T) {
+	if e := parseExtents("_NET_FRAME_EXTENTS(CARDINAL) = 2, 2, 38, 2\n"); e != (Extents{2, 2, 38, 2}) {
+		t.Fatalf("got %+v", e)
+	}
+	if e := parseExtents("_NET_FRAME_EXTENTS:  not found.\n"); e != (Extents{}) {
+		t.Fatalf("missing: %+v", e)
+	}
+}
+
 func TestCardinalMatchesBashViewer(t *testing.T) {
 	// e2e-xvfb.sh expects 3435973836 for 0.80 (the bash viewer's awk output).
 	if got := Cardinal(0.80); got != 3435973836 {

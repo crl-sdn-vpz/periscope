@@ -151,6 +151,30 @@ func SetOpacity(id uint32, o float64) error {
 	return err
 }
 
+// Extents are the window manager's decorations around a window (_NET_FRAME_EXTENTS).
+type Extents struct{ Left, Right, Top, Bottom int }
+
+// FrameExtents returns a window's decorations (zero when it has none or the WM doesn't say).
+func FrameExtents(id uint32) Extents {
+	out, err := run("xprop", "-id", hex(id), "_NET_FRAME_EXTENTS")
+	if err != nil {
+		return Extents{}
+	}
+	return parseExtents(out)
+}
+
+func parseExtents(out string) Extents {
+	_, v, ok := strings.Cut(out, "=")
+	if !ok {
+		return Extents{}
+	}
+	var e Extents
+	if _, err := fmt.Sscanf(strings.TrimSpace(v), "%d, %d, %d, %d", &e.Left, &e.Right, &e.Top, &e.Bottom); err != nil {
+		return Extents{}
+	}
+	return e
+}
+
 // HasOpacity reports whether a window already carries _NET_WM_WINDOW_OPACITY.
 func HasOpacity(id uint32) bool {
 	out, err := run("xprop", "-id", hex(id), "_NET_WM_WINDOW_OPACITY")
