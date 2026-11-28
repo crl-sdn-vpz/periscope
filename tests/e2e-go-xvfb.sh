@@ -6,6 +6,10 @@
 #           xmessage, xfonts-base, ffprobe, xclip
 # Usage:    tests/e2e-go-xvfb.sh            (wraps itself in xvfb-run)
 set -uo pipefail
+# Hermetic X11: a Wayland display in the environment (WSLg, a desktop session) would pull mpv
+# windows out of the virtual display, onto the real screen. Unset isn't enough (libwayland then
+# tries wayland-0): a name that doesn't exist makes Wayland clients fall back to X11.
+export WAYLAND_DISPLAY=periscope-no-wayland
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
@@ -89,6 +93,8 @@ check "clipboard holds the PNG"         bash -c "xclip -selection clipboard -t T
 check "shot --path returns"             timeout 5 env PERISCOPE_CONFIG="$VIEW_CFG" "$P" shot --path
 [[ "$(png_size "$shot")" == "2560x1440" ]] && ok "screenshot is native res" || fail "screenshot res $(png_size "$shot")"
 check "latest.png symlink"              test -L "$TMP/shots/latest.png"
+region=$(view shot --no-clip --region=640x360+0+0 2>/dev/null)
+[[ "$(png_size "$region")" == "640x360" ]] && ok "region shot maps 1:1 (640x360)" || fail "region $(png_size "$region")"
 check "screenshots are private"         bash -c "[[ \$(stat -c %a '$shot') == 600 ]]"
 
 echo "== secrets"
@@ -139,6 +145,19 @@ view screen 1 --default >/dev/null
 [[ "$(view config get view.screen)" == 1 ]] && ok "screen --default saves it" || fail "view.screen = $(view config get view.screen)"
 view screen 0 --default >/dev/null
 
+echo "== picture-in-picture (monitor 0 = left half, 1280x1440)"
+geom() { xdotool getwindowgeometry "$d1w" | awk '/Position/{split($2,p,","); x=p[1]; y=p[2]} /Geometry/{split($2,a,"x"); w=a[1]; h=a[2]} END{print x, y, w, h}'; }
+near() { (( $1 >= $2 - 12 && $1 <= $2 + 12 )); }
+check "pip mode"                        bash -c "PERISCOPE_CONFIG='$VIEW_CFG' '$P' mode pip | grep -q 'mode: pip (bottom-right)'"
+sleep 0.5; read -r x y w h < <(geom)
+near "$w" 320 && near "$h" 180 && near "$x" 928 && near "$y" 1228 && ok "pip: 320x180 bottom-right ($x,$y ${w}x$h)" || fail "pip geometry $x,$y ${w}x$h"
+check "pip stays on top"                bash -c "xprop -id $d1w _NET_WM_STATE | grep -q ABOVE"
+[[ -z "$(opacity_of "$app")" ]] && ok "pip leaves windows solid" || fail "pip opacity $(opacity_of "$app")"
+check "pip again: next corner"          bash -c "PERISCOPE_CONFIG='$VIEW_CFG' '$P' mode pip | grep -q 'bottom-left'"
+sleep 0.5; read -r x y w h < <(geom)
+near "$x" 32 && near "$y" 1228 && ok "pip moved bottom-left ($x,$y)" || fail "pip corner $x,$y"
+view mode overlay >/dev/null
+
 echo "== split"
 view mode split-left >/dev/null; sleep 0.5
 geo() { xdotool getwindowgeometry "$d1w" | awk '/Position/{split($2,p,","); x=p[1]} /Geometry/{split($2,a,"x"); w=a[1]} END{print x, w}'; }
@@ -151,6 +170,8 @@ read -r x w < <(geo)
 (( x >= 1770 && x <= 1810 && w >= 740 && w <= 790 )) && ok "split-right on monitor 1 ($x,$w)" || fail "split-right geometry $x,$w"
 view screen 0 >/dev/null
 check "mode cycle"                      bash -c "PERISCOPE_CONFIG='$VIEW_CFG' '$P' mode cycle | grep -q 'mode: overlay'"
+view mode full >/dev/null
+check "cycle goes full -> pip"          bash -c "PERISCOPE_CONFIG='$VIEW_CFG' '$P' mode cycle | grep -q 'mode: pip'"
 view mode overlay >/dev/null
 
 echo "== reconnect at a new resolution (max_width scaling)"
@@ -161,6 +182,8 @@ send send --detach >/dev/null
 wait_for 15 receiving 1920x1080 && ok "reconnected 1920x1080" || fail "not 1920x1080: $(view status | sed -n 2p)"
 shot=$(view shot --no-clip 2>/dev/null)
 [[ "$(png_size "$shot")" == "1920x1080" ]] && ok "second screenshot res" || fail "second screenshot $(png_size "$shot")"
+region=$(view shot --no-clip --region=640x360+0+0 2>/dev/null)
+[[ "$(png_size "$region")" == "480x270" ]] && ok "region shot scales to source pixels (480x270)" || fail "region $(png_size "$region")"
 send send stop >/dev/null; wait_for 5 bash -c '! pgrep -f "$FF_RE"'
 
 echo "== Linux → Linux: a real x11grab sender, one monitor of two"
@@ -174,8 +197,10 @@ for n in $(seq 140 199); do   # a free display number, as xvfb-run -a finds one
     if kill -0 "$SENDX" 2>/dev/null; then SEND_DISPLAY=":$n"; break; fi
 done
 [[ -n $SEND_DISPLAY ]] && ok "second display $SEND_DISPLAY" || fail "no free display for the sender"
+FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
 ffmpeg -hide_banner -loglevel error -y -f lavfi -i "color=c=red:s=800x900" -f lavfi -i "color=c=blue:s=800x900" \
-    -filter_complex hstack -frames:v 1 "$TMP/halves.png"
+    -filter_complex "[1]drawtext=fontfile=$FONT:text='PERISCOPE 42':fontcolor=white:fontsize=72:x=60:y=110[b];[0][b]hstack" \
+    -frames:v 1 "$TMP/halves.png"
 # No window manager runs on this display, so no fullscreen: an exact geometry, which X honors as is.
 DISPLAY=$SEND_DISPLAY mpv --really-quiet --geometry=1600x900+0+0 --no-border --no-osc --cursor-autohide=always \
     --title=halves --image-display-duration=inf "$TMP/halves.png" & HALVES=$!
@@ -197,6 +222,12 @@ rgb=$(ffmpeg -v error -i "$shot" -vf "crop=1:1:400:450,format=rgb24" -f rawvideo
 read -r r _ b <<<"$rgb"
 (( ${b:-0} > 180 && ${r:-255} < 80 )) && ok "it is monitor 1 (blue: $rgb)" || fail "wrong part of the screen: rgb $rgb"
 grep -q "capturing monitor 1: right" "$STATE/sender.log" && ok "sender logs the monitor" || fail "sender.log has no monitor line"
+text=$(view shot --text --no-clip 2>/dev/null)
+grep -q "PERISCOPE 42" <<<"$text" && ok "text from the screen (OCR)" || fail "OCR read: $text"
+# The 800x900 feed is letterboxed in the 2560x1440 screen: x 640-1920, scale 1.6. Its top 250 px.
+text=$(view shot --text --no-clip --region=1280x400+640+0 2>/dev/null)
+grep -q "PERISCOPE 42" <<<"$text" && ok "text from a region" || fail "region OCR read: $text"
+check "text goes to the clipboard"      bash -c "PERISCOPE_CONFIG='$VIEW_CFG' '$P' shot --text >/dev/null && xclip -selection clipboard -o | grep -q 'PERISCOPE 42'"
 x11send send stop >/dev/null
 kill "$HALVES" "$SENDX" 2>/dev/null
 

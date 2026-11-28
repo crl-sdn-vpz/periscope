@@ -20,7 +20,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q just shellcheck xvfb openbox mpv ffmpeg socat wmctrl xdotool \
-            x11-utils x11-apps xfonts-base xclip
+            x11-utils x11-apps xfonts-base xclip slop tesseract-ocr
       - run: go version
       - run: just lint
       - run: just vuln

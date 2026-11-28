@@ -6,6 +6,10 @@
 # Needs: Xvfb openbox xcompmgr (translucency needs a compositor) mpv ffmpeg (librsvg) xdotool wmctrl
 #        xprop go python3.   Run: just screenshots   (VERSION=vX.Y.Z sets the version shown)
 set -euo pipefail
+# Hermetic X11: a Wayland display in the environment (WSLg, a desktop session) would pull mpv
+# windows out of the virtual display, onto the real screen. Unset isn't enough (libwayland then
+# tries wayland-0): a name that doesn't exist makes Wayland clients fall back to X11.
+export WAYLAND_DISPLAY=periscope-no-wayland
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT="$ROOT/docs/img"
@@ -42,7 +46,7 @@ DISPLAY=:62 xcompmgr >/dev/null 2>&1 & pids+=($!)
 ffmpeg -hide_banner -loglevel error -y -f lavfi -i "color=c=0x1b2130:s=1920x1080" -frames:v 1 "$TMP/wall.png"
 DISPLAY=:62 mpv --really-quiet --geometry=1920x1080+0+0 --no-border --no-osc --image-display-duration=inf \
     --title=Wallpaper "$TMP/wall.png" & pids+=($!)
-sleep 1.5
+for _ in $(seq 1 50); do DISPLAY=:62 xdotool search --onlyvisible --name '^Wallpaper$' >/dev/null 2>&1 && break; sleep 0.2; done
 DISPLAY=:62 wmctrl -r Wallpaper -b add,below
 DISPLAY=:61 xsetroot -cursor_name left_ptr                  # an arrow, not X11's default "X"
 DISPLAY=:61 xdotool mousemove 1919 1079                     # park the sender's pointer in a corner
@@ -106,6 +110,10 @@ DISPLAY=:62 xdotool search --name '^Terminal$' windowmove 1172 60 2>/dev/null ||
 DISPLAY=:62 xdotool search --name '^Status$' windowmove 1230 720 2>/dev/null || true
 sleep 1
 grab "$OUT/split.png"
+DISPLAY=:62 xdotool search --name '^Terminal$' windowmove 140 80 2>/dev/null || true
+DISPLAY=:62 xdotool search --name '^Status$' windowmove 960 160 2>/dev/null || true
+v mode pip >/dev/null; sleep 1.5
+grab "$OUT/pip.png"
 
 # Hero: the sender's screen next to the viewer's overlay.
 font=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf

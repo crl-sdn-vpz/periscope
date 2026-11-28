@@ -5,6 +5,10 @@
 # Requires: xvfb-run, openbox, mpv (with srt), ffmpeg (with libsrt), socat, wmctrl, xdotool, xprop, xmessage, xfonts-base
 # Usage:    tests/e2e-xvfb.sh            (wraps itself in xvfb-run)
 set -uo pipefail
+# Hermetic X11: a Wayland display in the environment (WSLg, a desktop session) would pull mpv
+# windows out of the virtual display, onto the real screen. Unset isn't enough (libwayland then
+# tries wayland-0): a name that doesn't exist makes Wayland clients fall back to X11.
+export WAYLAND_DISPLAY=periscope-no-wayland
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 D1="$ROOT/linux/d1"
