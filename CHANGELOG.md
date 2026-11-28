@@ -12,10 +12,23 @@ the release notes on GitHub are this file's section for the version.
   Super+Shift+B (`periscope bind-gnome --send`), a notification on each toggle, and a menu entry on
   computers that are both viewer and sender.
 
+- **Picture-in-picture layout** (`periscope mode pip`, menu `i`): a small always-on-top feed in a
+  corner of the chosen monitor, sized by `view.pip_size`; `mode pip` again moves it to the next corner.
+- **Region screenshots** (`periscope shot --region`, menu `g`, Super+Shift+R): drag a rectangle over
+  the feed and get that part of the other screen at full resolution (`--region=WxH+X+Y` for scripts).
+- **Text from the screen** (`periscope shot --text`, with `--region`: menu `t`, Super+Shift+T): OCR
+  with tesseract, text to the clipboard. Language: `view.ocr_lang`.
+
+### Fixed
+- Where both an X11 and a Wayland display exist (WSLg, nested sessions), mpv opened its window on
+  Wayland, out of periscope's X11 window control. It is now always an X11 window in X11 mode.
+- The viewer allows 30 s (was 10–15 s) for its first start, when mpv may rebuild its font cache.
+
 ### Changed
 - Sending from a Wayland session is refused with a clear message (x11grab would send a mostly
   black picture there).
-- `install/install.sh --role send` also installs xrandr and notify-send.
+- `install/install.sh --role send` also installs xrandr and notify-send; the viewer also installs
+  slop and tesseract.
 
 ## [v0.3.0] - 2026-11-28
 

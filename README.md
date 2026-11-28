@@ -86,7 +86,8 @@ the other computer.
 curl -fsSL https://raw.githubusercontent.com/crl-sdn-vpz/periscope/main/install/install.sh | bash
 ```
 
-This installs `periscope` to `~/.local/bin`, plus mpv and the X11 helpers from your package manager
+This installs `periscope` to `~/.local/bin`, plus mpv, the X11 helpers, slop (to select a region) and
+tesseract (to read text) from your package manager
 (it asks for `sudo`). It also creates a config with a random passphrase, opens the UDP port if `ufw`
 or `firewalld` is active, adds app launchers, offers GNOME hotkeys and starts the viewer. Last, it
 prints the command for the other computer:
@@ -127,12 +128,12 @@ on the sender.
 
 <p align="center"><img src="docs/img/menu.svg" alt="periscope menu: a status box (viewer running in overlay mode, stream receiving 1920x1080) and actions grouped as viewer, layout, monitor, overlay and capture"></p>
 
-Three layouts:
+Four layouts:
 
-| Overlay (default) | Peek | Split |
-|---|---|---|
-| ![Overlay: local windows translucent over the feed](docs/img/overlay.png) | ![Peek: local windows almost invisible](docs/img/peek.png) | ![Split: the feed on the left 60% of the monitor, local windows on the right](docs/img/split.png) |
-| The feed fills a monitor, behind everything. Your windows on that monitor turn translucent. | One key fades them almost away to read the feed, and again brings them back. | The feed takes part of a monitor (60% by default), and your windows stay solid next to it. |
+| Overlay (default) | Peek | Split | Picture-in-picture |
+|---|---|---|---|
+| ![Overlay: local windows translucent over the feed](docs/img/overlay.png) | ![Peek: local windows almost invisible](docs/img/peek.png) | ![Split: the feed on the left 60% of the monitor, local windows on the right](docs/img/split.png) | ![Picture-in-picture: a small feed in the bottom-right corner, above the local windows](docs/img/pip.png) |
+| The feed fills a monitor, behind everything. Your windows on that monitor turn translucent. | One key fades them almost away to read the feed, and again brings them back. | The feed takes part of a monitor (60% by default), and your windows stay solid next to it. | A small feed, always on top, in a corner. `periscope mode pip` again moves it to the next corner. |
 
 There is also **full screen**, with the feed on top of everything. With several monitors, pick the
 monitor the feed uses: `periscope screens` lists them and `periscope screen next` moves the feed.
@@ -146,8 +147,10 @@ monitor the feed uses: `periscope screens` lists them and `periscope screen next
 | Uninstall | | `periscope uninstall` · app grid: *Periscope: uninstall* |
 | Screenshot → clipboard (image) | **Super+Shift+S** | `periscope shot` · `s` |
 | Screenshot → clipboard (file path) | **Super+Shift+A** | `periscope shot --path` · `a` |
+| Screenshot of a region → clipboard | **Super+Shift+R** | `periscope shot --region` · `g` |
+| Text of a region → clipboard | **Super+Shift+T** | `periscope shot --region --text` · `t` |
 | Peek | **Super+Shift+P** | `periscope peek` · `p` |
-| Next layout | **Super+Shift+M** | `periscope mode overlay\|split-left\|split-right\|full` · `o` `l` `r` `f` |
+| Next layout | **Super+Shift+M** | `periscope mode overlay\|split-left\|split-right\|full\|pip` · `o` `l` `r` `f` `i` |
 | Next overlay opacity (0.90 → 0.75 → 0.55 → 0.35) | **Super+Shift+O** | `periscope opacity <0-1\|cycle\|reset>` · `c` `0` |
 | Feed to the next monitor | **Super+Shift+N** | `periscope screen <n\|next> [--default]` · `n` `d` |
 | Status | | `periscope status` |
@@ -156,6 +159,12 @@ Change the hotkeys in GNOME Settings → Keyboard → Keyboard Shortcuts → Cus
 named `periscope: …`). On other desktops, bind the commands to keys of your choice.
 
 <p align="center"><img src="docs/img/status.svg" alt="periscope status: viewer running in overlay mode, the monitor in use, the stream resolution, the overlay opacity and the screenshot folder"></p>
+
+**Regions and text.** `--region` lets you drag a rectangle over the feed; the screenshot keeps exactly
+that part of the other screen, at its full resolution (black bars around the feed don't count).
+`--text` reads the text in the screenshot (OCR, with tesseract) and copies the text instead: handy
+for error messages, logs or anything you'd otherwise retype. Both work in any layout. For other
+languages, install tesseract's language data and `periscope config set view.ocr_lang eng+spa`.
 
 Screenshots are saved to `~/Pictures/periscope/` (`latest.png` always points at the newest) at the
 other screen's full resolution, whatever the size of the feed on your screen.
@@ -218,6 +227,9 @@ Each computer has one JSON file: `~/.config/periscope/config.json` on Linux,
 | `view.peek_opacity` | `0.12` | Opacity while peeking. |
 | `view.opacity_steps` | `0.90,0.75,0.55,0.35` | Steps for "next opacity". |
 | `view.split_ratio` | `0.60` | Share of the monitor the feed takes in split mode. |
+| `view.pip_size` | `0.25` | Picture-in-picture width, as a share of the monitor's width (0.1–0.6). |
+| `view.pip_corner` | `bottom-right` | Where picture-in-picture starts: `top-left`, `top-right`, `bottom-left`, `bottom-right`. |
+| `view.ocr_lang` | `eng` | Language(s) for `shot --text`, as tesseract names them (`eng+spa`, `deu`…). |
 | `view.overlay_exclude` | `kitty\|Alacritty\|wezterm` | Windows (regex on WM_CLASS) never faded, e.g. terminals with their own transparency. |
 | `view.overlay_include` | | If set, only these windows are faded. |
 | `view.shot_dir` | `~/Pictures/periscope` | Where screenshots go. |
@@ -255,6 +267,7 @@ local users in the process list) and how to report a vulnerability are in [SECUR
 | The viewer stays on `waiting for the sender` | On Windows, run **Periscope - Status**. Check that both sides have the same passphrase and port (`periscope config get passphrase`), that `send.target_host` is the viewer's current IP, and that UDP 9000 is open on the viewer (`sudo ufw allow 9000/udp`). `periscope logs send` on the sender shows the last errors. |
 | The picture stutters on Wi-Fi | `periscope config set latency_ms 200` on both sides, or use Ethernet. |
 | High CPU on the sender | `send.encoder nvenc` / `qsv` / `amf`, a lower `send.fps`, or `send.max_width 1920`. |
+| `shot --text` finds no text or reads it badly | Select just the text with `--region`, and check `view.ocr_lang` matches the language (its tesseract data must be installed: `tesseract --list-langs`). |
 | Opacity/peek seem to do nothing | `periscope windows` lists every window and whether it is faded, solid (on another monitor) or skipped (and why). Fading works in overlay mode, on the feed's monitor. |
 | Windows stay translucent | `periscope stop` makes them solid again, even after a crash. |
 | Overlay and split do nothing | You're on Wayland: log into the "on Xorg" session for those. |

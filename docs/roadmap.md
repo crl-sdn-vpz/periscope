@@ -24,13 +24,13 @@ packages, audio. Small ones first; each grouped with the phase it belongs with.
 - [x] e2e: a real x11grab sender on a second display, with monitor selection checked by pixel color
 - [x] Docs: README (Linux sender), CHANGELOG
 
-### Phase 2: small viewer features 🚧
-- [ ] Picture-in-picture layout: a small always-on-top corner view (`periscope mode pip`, size/corner in config)
-- [ ] Region screenshot: `periscope shot --region` (drag a rectangle over the feed, mapped to source
+### Phase 2: small viewer features ✅
+- [x] Picture-in-picture layout: a small always-on-top corner view (`periscope mode pip`, size/corner in config)
+- [x] Region screenshot: `periscope shot --region` (drag a rectangle over the feed, mapped to source
       pixels with letterboxing accounted for)
-- [ ] Text from the screen: `periscope shot --text [--region]` → OCR with tesseract (optional tool) → clipboard
+- [x] Text from the screen: `periscope shot --text [--region]` → OCR with tesseract (optional tool) → clipboard
 
-### Phase 3: Windows viewer (Windows → Windows, Linux → Windows) ⬜
+### Phase 3: Windows viewer (Windows → Windows, Linux → Windows) 🚧
 - [ ] mpv from winget (`shinchiro.mpv`); check its SRT support in CI
 - [ ] Native window control (user32): feed bottom-most full screen on a chosen monitor; split; full; pip
 - [ ] Overlay opacity on other apps' windows (WS_EX_LAYERED); elevated/UWP windows reported, not faded

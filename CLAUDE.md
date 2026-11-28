@@ -74,6 +74,9 @@ internal/sender|viewer  role daemons: supervise ffmpeg/mpv, serve the control so
 internal/control        one JSON request/response per connection over AF_UNIX (also on Windows 10+)
 internal/supervise      restart with backoff; proc ties children to us (Pdeathsig / kill-on-close job object)
 internal/mpv | x11      mpv args + JSON IPC client (request_id) | wmctrl/xprop/xrandr/xdotool wrappers
+viewer/geometry.go      pure geometry: pipRect (corner, size, video aspect), sourceRegion (screen rect → source
+                        pixels via mpv osd-dimensions bars); region.go crops the PNG (stdlib image/png)
+                        mpv runs with WAYLAND_DISPLAY=<nonexistent> in X11 mode (WSLg has both displays)
 internal/menu           raw-terminal menu (x/term), pure key decoder; actions run in a goroutine so quit keys work
 internal/clipboard      xclip/wl-copy with no pipes attached: they fork a server that would block Wait
 install/install.sh|ps1  release-based installers (SHA256SUMS checked; PERISCOPE_DOWNLOAD_BASE for tests);
