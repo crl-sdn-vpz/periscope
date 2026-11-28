@@ -134,6 +134,8 @@ $fmts = [Windows.Forms.Clipboard]::GetDataObject().GetFormats()
 Check ($fmts -contains "PNG") "shot: also as PNG ($($fmts -join ', '))"
 $clip = [Windows.Forms.Clipboard]::GetImage()
 if ($clip) { Check (($clip.Width -eq 2560) -and ($clip.Height -eq 1440)) "the clipboard image is full resolution ($($clip.Width)x$($clip.Height))" }
+# The runner is slow at 2560x1440: if the stream dropped for a moment, wait for it to come back.
+if (-not (Wait-Until { (P status) -match "receiving" } 20)) { Write-Host (P status); Get-Content "$env:LOCALAPPDATA\periscope\viewer.log" -Tail 10 }
 $region = P shot "--region=640x360+$($monX)+$($monY)" --path
 if (Test-Path $region) {
     $img = [System.Drawing.Image]::FromFile($region)
