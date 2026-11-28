@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -23,9 +24,12 @@ func IPCPath(string) (string, error) {
 	return `\\.\pipe\periscope-mpv-` + hex.EncodeToString(b), nil
 }
 
-// Dial connects to mpv's pipe. The handle is opened for overlapped I/O, so the connection's
+// Dial connects to mpv's pipe (a Unix socket path also works: the tests' fake mpv uses one). The handle is opened for overlapped I/O, so the connection's
 // deadlines work (os.NewFile supports that since Go 1.25).
 func Dial(path string, timeout time.Duration) (net.Conn, error) {
+	if !strings.HasPrefix(path, `\\.\pipe\`) {
+		return net.DialTimeout("unix", path, timeout)
+	}
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err
