@@ -63,7 +63,9 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $srv = Start-Process -FilePath python -ArgumentList "-m","http.server","8765","--directory","dist" -PassThru -WindowStyle Hidden
-          Start-Sleep -Seconds 3
+          for ($i = 0; $i -lt 60; $i++) {   # until the release stand-in answers
+            try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/SHA256SUMS | Out-Null; break } catch { Start-Sleep -Milliseconds 500 }
+          }
           $env:PERISCOPE_DOWNLOAD_BASE = "http://127.0.0.1:8765"
           & .\install\install.ps1 -Role send -TargetHost 127.0.0.1 -Port 9000 -Passphrase 'abcdefghij12345'
           $exe = "$env:LOCALAPPDATA\periscope\bin\periscope.exe"
@@ -135,7 +137,9 @@ jobs:
         run: |
           Get-Command winget -ErrorAction SilentlyContinue | Format-List Source, Version
           $srv = Start-Process -FilePath python -ArgumentList "-m","http.server","8765","--directory","dist" -PassThru -WindowStyle Hidden
-          Start-Sleep -Seconds 3
+          for ($i = 0; $i -lt 60; $i++) {   # until the release stand-in answers
+            try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/SHA256SUMS | Out-Null; break } catch { Start-Sleep -Milliseconds 500 }
+          }
           $env:PERISCOPE_DOWNLOAD_BASE = "http://127.0.0.1:8765"
           & .\tests\windows-viewer.ps1
           $code = $LASTEXITCODE
