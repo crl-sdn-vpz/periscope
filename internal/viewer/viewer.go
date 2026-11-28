@@ -220,6 +220,8 @@ func ResolveMpv(configured string) (string, error) {
 		candidates := []string{
 			filepath.Join(local, "Microsoft", "WinGet", "Links", "mpv.exe"),
 			filepath.Join(os.Getenv("USERPROFILE"), "scoop", "shims", "mpv.exe"),
+			filepath.Join(os.Getenv("ProgramFiles"), "mpv", "mpv.exe"),
+			filepath.Join(local, "Programs", "mpv", "mpv.exe"),
 		}
 		// winget can install without a Links shim; then mpv.exe sits in its package dir.
 		matches, _ := filepath.Glob(filepath.Join(local, "Microsoft", "WinGet", "Packages", "shinchiro.mpv*", "mpv.exe"))

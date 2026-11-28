@@ -104,6 +104,23 @@ function Find-Mpv {
     $pkg = Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Packages") -Filter mpv.exe -Recurse -ErrorAction SilentlyContinue |
            Where-Object { $_.FullName -like "*shinchiro.mpv*" } | Select-Object -First 1
     if ($pkg) { return $pkg.FullName }
+    # Installed by an installer (what winget's shinchiro.mpv is now): it records where, in App Paths
+    # or in its uninstall entry. PATH is only updated for new sessions.
+    foreach ($root in "HKCU:", "HKLM:") {
+        $app = Get-ItemProperty -Path "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\mpv.exe" -ErrorAction SilentlyContinue
+        if ($app -and $app."(default)" -and (Test-Path $app."(default)")) { return $app."(default)" }
+    }
+    $keys = "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*",
+            "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*",
+            "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
+    foreach ($e in (Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like "mpv*" })) {
+        foreach ($dir in $e.InstallLocation, (Split-Path -Parent (($e.DisplayIcon -split ",")[0].Trim('"')))) {
+            if ($dir -and (Test-Path (Join-Path $dir "mpv.exe"))) { return (Join-Path $dir "mpv.exe") }
+        }
+    }
+    foreach ($p in (Join-Path $env:ProgramFiles "mpv\mpv.exe"), (Join-Path $env:LOCALAPPDATA "Programs\mpv\mpv.exe")) {
+        if (Test-Path $p) { return $p }
+    }
     return $null
 }
 $haveFfmpeg = ($Role -eq "view") -or (Get-Command ffmpeg -ErrorAction SilentlyContinue) -or
@@ -119,7 +136,11 @@ if ($Role -eq "view") {
         winget install --id shinchiro.mpv --exact --source winget --silent --accept-package-agreements --accept-source-agreements
         if ($LASTEXITCODE -ne 0) { throw "winget install shinchiro.mpv failed (exit $LASTEXITCODE)" }
         $mpv = Find-Mpv
-        if (-not $mpv) { throw "mpv was installed but can't be found; set it with: periscope config set view.mpv <path-to-mpv.exe>" }
+        if (-not $mpv) {
+            Get-ItemProperty -Path "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*", "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue |
+                Where-Object { $_.DisplayName -like "*mpv*" } | Format-List DisplayName, InstallLocation, DisplayIcon, UninstallString | Out-Host
+            throw "mpv was installed but can't be found; set it with: periscope config set view.mpv <path-to-mpv.exe>"
+        }
     }
     if (-not ((& $mpv --list-protocols 2>&1 | Out-String) -match "srt://")) {
         Write-Warning "This mpv ($mpv) has no SRT support: install shinchiro.mpv (winget) or set view.mpv to one that has it."
