@@ -176,8 +176,10 @@ done
 [[ -n $SEND_DISPLAY ]] && ok "second display $SEND_DISPLAY" || fail "no free display for the sender"
 ffmpeg -hide_banner -loglevel error -y -f lavfi -i "color=c=red:s=800x900" -f lavfi -i "color=c=blue:s=800x900" \
     -filter_complex hstack -frames:v 1 "$TMP/halves.png"
-DISPLAY=$SEND_DISPLAY mpv --really-quiet --fs --no-border --no-osc --cursor-autohide=always \
-    --image-display-duration=inf "$TMP/halves.png" & HALVES=$!
+# No window manager runs on this display, so no fullscreen: an exact geometry, which X honors as is.
+DISPLAY=$SEND_DISPLAY mpv --really-quiet --geometry=1600x900+0+0 --no-border --no-osc --cursor-autohide=always \
+    --title=halves --image-display-duration=inf "$TMP/halves.png" & HALVES=$!
+for _ in $(seq 1 50); do DISPLAY=$SEND_DISPLAY xdotool search --onlyvisible --name '^halves$' >/dev/null 2>&1 && break; sleep 0.2; done
 mkdir -p "$TMP/sendshim"
 printf '#!/bin/sh\nprintf " 0: +*left 800/211x900/238+0+0  left\\n 1: +right 800/211x900/238+800+0  right\\n"\n' > "$TMP/sendshim/xrandr"
 chmod +x "$TMP/sendshim/xrandr"
