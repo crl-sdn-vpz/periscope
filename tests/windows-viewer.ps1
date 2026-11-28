@@ -16,7 +16,9 @@ using System;
 using System.Runtime.InteropServices;
 public static class W {
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
+    // By title only. (From PowerShell, $null passed as a string arrives as "", which matches no class.)
+    public static IntPtr Find(string title) { return FindWindow(null, title); }
     [DllImport("user32.dll")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
     [DllImport("user32.dll")] public static extern bool GetLayeredWindowAttributes(IntPtr h, out uint key, out byte a, out uint f);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -75,7 +77,7 @@ $m = [regex]::Match($screens, "0: \S+ (\d+)x(\d+)\+(-?\d+)\+(-?\d+)")
 $monW, $monH, $monX, $monY = [int]$m.Groups[1].Value, [int]$m.Groups[2].Value, [int]$m.Groups[3].Value, [int]$m.Groups[4].Value
 Check $m.Success "periscope screens lists monitor 0 ($monW x $monH)"
 
-$feed = [W]::FindWindow($null, "PERISCOPE-VIEW")
+$feed = [W]::Find("PERISCOPE-VIEW")
 Check ($feed -ne [IntPtr]::Zero) "the feed window exists"
 
 # --- layouts -------------------------------------------------------------------------
@@ -97,8 +99,8 @@ Check ((([long][W]::GetWindowLongPtr($feed, -20)) -band 0x8) -ne 0) "pip: the fe
 $form = Start-Process -FilePath powershell -PassThru -ArgumentList @("-NoProfile", "-Command",
     "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object Windows.Forms.Form; `$f.Text = 'PERISCOPE-TESTWIN'; " +
     "`$f.StartPosition = 'Manual'; `$f.Left = $($monX + 100); `$f.Top = $($monY + 100); `$f.Width = 400; `$f.Height = 300; [void]`$f.ShowDialog()")
-Check (Wait-Until { [W]::FindWindow($null, "PERISCOPE-TESTWIN") -ne [IntPtr]::Zero } 15) "a test window opened"
-$win = [W]::FindWindow($null, "PERISCOPE-TESTWIN")
+Check (Wait-Until { [W]::Find("PERISCOPE-TESTWIN") -ne [IntPtr]::Zero } 15) "a test window opened"
+$win = [W]::Find("PERISCOPE-TESTWIN")
 
 P mode overlay | Out-Host
 Check (Wait-Until { (Feed-Rect) -eq "${monW}x${monH}+${monX}+${monY}" } 5) "overlay: the feed covers monitor 0 ($(Feed-Rect))"
@@ -154,8 +156,8 @@ P view | Out-Host
 $form = Start-Process -FilePath powershell -PassThru -ArgumentList @("-NoProfile", "-Command",
     "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object Windows.Forms.Form; `$f.Text = 'PERISCOPE-TESTWIN'; " +
     "`$f.StartPosition = 'Manual'; `$f.Left = $($monX + 100); `$f.Top = $($monY + 100); [void]`$f.ShowDialog()")
-[void](Wait-Until { [W]::FindWindow($null, "PERISCOPE-TESTWIN") -ne [IntPtr]::Zero } 15)
-$win = [W]::FindWindow($null, "PERISCOPE-TESTWIN")
+[void](Wait-Until { [W]::Find("PERISCOPE-TESTWIN") -ne [IntPtr]::Zero } 15)
+$win = [W]::Find("PERISCOPE-TESTWIN")
 P opacity 0.5 | Out-Null
 [void](Wait-Until { [W]::Layered($win) } 5)
 $pidOut = Get-CimInstance Win32_Process -Filter "Name = 'periscope.exe'" | Where-Object { $_.CommandLine -like "*view --foreground*" }
