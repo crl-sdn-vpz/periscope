@@ -202,7 +202,9 @@ func (v *viewer) applyMode(mode string) (string, error) {
 		}
 		return "mode: full" + where, nil
 	case "pip":
-		if err := errors.Join(v.mpv.Set("fullscreen", false), v.mpv.Set("ontop", true)); err != nil {
+		// border=false again: leaving fullscreen, mpv's window can come back decorated (seen with
+		// openbox), which would put a title bar on the small window.
+		if err := errors.Join(v.mpv.Set("fullscreen", false), v.mpv.Set("ontop", true), v.mpv.Set("border", false)); err != nil {
 			return "", err
 		}
 		if err := errors.Join(x11.SetState(id, "remove", "below", "fullscreen"),
@@ -225,7 +227,7 @@ func (v *viewer) applyMode(mode string) (string, error) {
 		}
 		return "mode: pip (" + v.pipCorner + ")" + where + "; pip again for the next corner", nil
 	default: // split-left, split-right
-		if err := errors.Join(v.mpv.Set("ontop", false), v.mpv.Set("fullscreen", false)); err != nil {
+		if err := errors.Join(v.mpv.Set("ontop", false), v.mpv.Set("fullscreen", false), v.mpv.Set("border", false)); err != nil {
 			return "", err
 		}
 		// wmctrl changes at most two state flags per call.
@@ -269,9 +271,12 @@ func placeWindow(id uint32, target func(x11.Extents) x11.Rect) error {
 		if err != nil {
 			return err
 		}
+		// Where the window itself should be. wmctrl reports a decorated window shifted by its
+		// decorations once more (seen with openbox), so that reading counts too.
 		inner := x11.Rect{X: r.X + ext.Left, Y: r.Y + ext.Top, W: r.W, H: r.H}
+		shifted := x11.Rect{X: inner.X + ext.Left, Y: inner.Y + ext.Top, W: r.W, H: r.H}
 		for _, w := range ws {
-			if w.ID == id && x11.FrameExtents(id) == ext && (near(w.Rect, inner) || near(w.Rect, r)) {
+			if w.ID == id && x11.FrameExtents(id) == ext && (near(w.Rect, inner) || near(w.Rect, shifted)) {
 				return nil
 			}
 		}

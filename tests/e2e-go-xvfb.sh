@@ -146,22 +146,24 @@ view screen 1 --default >/dev/null
 view screen 0 --default >/dev/null
 
 echo "== picture-in-picture (monitor 0 = left half, 1280x1440)"
-geom() { xdotool getwindowgeometry "$d1w" | awk '/Position/{split($2,p,","); x=p[1]; y=p[2]} /Geometry/{split($2,a,"x"); w=a[1]; h=a[2]} END{print x, y, w, h}'; }
-near() { (( $1 >= $2 - 12 && $1 <= $2 + 12 )); }
+# Where the window's own content is (xwininfo: xdotool/wmctrl count decorations twice), and where
+# it should be for its decorations (_NET_FRAME_EXTENTS: left right top bottom), pip margin 32.
+geom() { xwininfo -id "$d1w" | awk '/Absolute upper-left X/{x=$NF} /Absolute upper-left Y/{y=$NF} /Width:/{w=$NF} /Height:/{h=$NF} END{print x, y, w, h}'; }
+ext() { xprop -id "$d1w" _NET_FRAME_EXTENTS | awk -F' = ' '/=/{gsub(/,/, "", $2); print $2; next} END{if (!NR) print "0 0 0 0"}'; }
+near() { (( $1 >= $2 - 6 && $1 <= $2 + 6 )); }
 check "pip mode"                        bash -c "PERISCOPE_CONFIG='$VIEW_CFG' '$P' mode pip | grep -q 'mode: pip (bottom-right)'"
-sleep 0.5; read -r x y w h < <(geom)
-if near "$w" 320 && near "$h" 180 && near "$x" 928 && near "$y" 1228; then ok "pip: 320x180 bottom-right ($x,$y ${w}x$h)"
+sleep 0.5; read -r x y w h < <(geom); read -r el er et eb < <(ext)
+want_x=$(( 1280 - 32 - er - 320 )) want_y=$(( 1440 - 32 - eb - 180 ))
+if near "$w" 320 && near "$h" 180 && near "$x" "$want_x" && near "$y" "$want_y"; then
+    ok "pip: 320x180 bottom-right ($x,$y ${w}x$h, frame $el $er $et $eb)"
 else
-    fail "pip geometry $x,$y ${w}x$h"
-    xprop -id "$d1w" _NET_FRAME_EXTENTS _NET_WM_STATE _MOTIF_WM_HINTS | sed 's/^/       /'
-    wmctrl -lG | grep PERISCOPE | sed 's/^/       /'
-    xwininfo -id "$d1w" | grep -E "Absolute|Width|Height" | sed 's/^/       /'
+    fail "pip geometry $x,$y ${w}x$h, want $want_x,$want_y (frame $el $er $et $eb)"
 fi
 check "pip stays on top"                bash -c "xprop -id $d1w _NET_WM_STATE | grep -q ABOVE"
 [[ -z "$(opacity_of "$app")" ]] && ok "pip leaves windows solid" || fail "pip opacity $(opacity_of "$app")"
 check "pip again: next corner"          bash -c "PERISCOPE_CONFIG='$VIEW_CFG' '$P' mode pip | grep -q 'bottom-left'"
-sleep 0.5; read -r x y w h < <(geom)
-near "$x" 32 && near "$y" 1228 && ok "pip moved bottom-left ($x,$y)" || fail "pip corner $x,$y"
+sleep 0.5; read -r x y w h < <(geom); read -r el er et eb < <(ext)
+near "$x" $(( 32 + el )) && near "$y" $(( 1440 - 32 - eb - 180 )) && ok "pip moved bottom-left ($x,$y)" || fail "pip corner $x,$y"
 view mode overlay >/dev/null
 
 echo "== split"
