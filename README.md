@@ -303,7 +303,8 @@ or `winget uninstall Gyan.FFmpeg`) and the firewall rule (`sudo ufw delete allow
 - **More platforms:** view on Windows and macOS, send from macOS, full Wayland support.
 - Region screenshots, multiple sources, a capture-card input.
 
-The design is in [docs/adr/0001](docs/adr/0001-go-cross-platform-core.md).
+The plan and its progress: [docs/roadmap.md](docs/roadmap.md). The design is in
+[docs/adr/0001](docs/adr/0001-go-cross-platform-core.md).
 
 ## Development
 
