@@ -1,4 +1,4 @@
-<!-- For contributors: how to test a change on a real Windows -> Linux pair before it is released. -->
+<!-- For contributors: how to test a change on real hardware (Windows -> Linux, Linux -> Windows) before it is released. -->
 # Hardware test of a checkout (no release needed)
 
 > `just test-pair` serves the build over plain HTTP on your LAN, unauthenticated: someone on the same
@@ -63,6 +63,31 @@ server; the viewer keeps running.
 - [ ] Linux `periscope stop` → every faded window is solid again (the reply says how many).
 - [ ] Linux `periscope bind-gnome`, then Super+Shift+V stops / starts the viewer (see [the README](../README.md#shortcuts-and-commands)).
 
+## Linux → Windows (the Windows viewer)
+
+On the Linux machine, from the checkout: `just test-pair-windows-view`. It prints a PowerShell line
+for the Windows PC that installs the **viewer** from this build (one UAC prompt, for the firewall
+rule). The Windows install ends by printing a Linux line: type its `--target-host` and
+`--passphrase` values into the Linux prompt, and Linux starts sending its screen (from a throwaway
+config: the Linux viewer's own settings stay as they are). Ctrl+C on Linux ends the test.
+
+Checklist on Windows (`periscope ...` in a new PowerShell, or Start menu > Periscope - Menu):
+- [ ] `periscope status` → `stream : receiving <Linux resolution>`; Windows Firewall didn't ask anything.
+- [ ] Overlay: your Windows apps on the feed's monitor turn translucent over the Linux screen; `p`
+      (peek) almost hides them and brings them back. Clicking the empty feed doesn't bring it in front.
+- [ ] `periscope windows` lists each window; an app run as administrator says why it isn't faded.
+- [ ] Layouts in the menu: `l` `r` `f` `i` (pip in the bottom-right; `i` again moves it), back to `o`.
+- [ ] Two monitors: `periscope screens`, `n` moves the feed, windows on the new monitor fade instead.
+- [ ] `s` then Ctrl+V into Paint or a chat app → the Linux screen at full resolution. `a` copies the path.
+- [ ] `g`: the screens dim, drag a rectangle → Ctrl+V pastes just that part. Esc cancels.
+- [ ] Optional: `winget install UB-Mannheim.TesseractOCR`, then `t` and drag over text → the text is on
+      the clipboard.
+- [ ] Start menu > **Periscope - Start or stop viewer** stops the viewer (a notification says so,
+      windows solid again), and starts it again.
+- [ ] Display scaling at 125 % or 150 %: layouts still fill the right monitor area exactly.
+- [ ] `periscope uninstall` lists the plan and removes it; mpv and the firewall rule are kept
+      (it says how to remove them).
+
 **If something fails,** send these:
 ```bash
 periscope version; periscope status
@@ -71,6 +96,7 @@ tail -n 40 "$XDG_RUNTIME_DIR/periscope/viewer.log" "$XDG_RUNTIME_DIR/periscope/m
 ```powershell
 $p = "$env:LOCALAPPDATA\periscope"; & "$p\bin\periscope.exe" send status
 Get-Content "$p\sender.log" -Tail 30; Get-Content "$p\ffmpeg.log" -Tail 30
+Get-Content "$p\viewer.log" -Tail 30; Get-Content "$p\mpv.log" -Tail 30   # Windows viewer
 ```
 
 | Problem | Fix |
