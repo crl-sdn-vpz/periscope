@@ -11,18 +11,20 @@ import (
 const pipMargin = 32
 
 // pipRect places a picture-in-picture window in a corner of mon: size is its width as a share of the
-// monitor's width, aspect the video's width/height, so the window has no black bars.
-func pipRect(mon x11.Rect, size, aspect float64, corner string) x11.Rect {
+// monitor's width, aspect the video's width/height, so the window has no black bars. W and H are the
+// window's own (client) size; X and Y place its frame, so decorations (ext) stay on the monitor too.
+func pipRect(mon x11.Rect, size, aspect float64, corner string, ext x11.Extents) x11.Rect {
 	if aspect <= 0 {
 		aspect = 16.0 / 9
 	}
 	w := int(float64(mon.W) * size)
 	h := int(float64(w) / aspect)
-	if maxH := mon.H - 2*pipMargin; h > maxH { // a very tall source: limit by height instead
+	if maxH := mon.H - 2*pipMargin - ext.Top - ext.Bottom; h > maxH { // a very tall source: limit by height
 		h = maxH
 		w = int(float64(h) * aspect)
 	}
-	x, y := mon.X+mon.W-w-pipMargin, mon.Y+mon.H-h-pipMargin // bottom-right
+	fw, fh := w+ext.Left+ext.Right, h+ext.Top+ext.Bottom       // the frame, decorations included
+	x, y := mon.X+mon.W-fw-pipMargin, mon.Y+mon.H-fh-pipMargin // bottom-right
 	switch corner {
 	case "bottom-left":
 		x = mon.X + pipMargin
