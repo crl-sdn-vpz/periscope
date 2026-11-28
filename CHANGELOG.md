@@ -6,6 +6,14 @@ the release notes on GitHub are this file's section for the version.
 ## [Unreleased]
 
 ### Added
+- **Windows viewer** (Windows → Windows, Linux → Windows): `install.ps1 -Role view` installs mpv
+  (winget `shinchiro.mpv`), asks once for administrator rights to let the stream in through Windows
+  Firewall (mpv only, the periscope UDP port, local subnet only; `-NoFirewall` skips it), and adds
+  *Periscope - Start or stop viewer*, *Menu* and *Status* to the Start menu. Every layout works
+  (overlay, split, full, picture-in-picture, on the monitor you pick), overlay fades other apps'
+  windows (apps running as administrator and Store apps are reported in `periscope windows`, not
+  faded), screenshots go to the clipboard as PNG and bitmap, `--region` has its own selection
+  overlay, and `--text` uses Tesseract OCR when installed. Notifications use Windows toasts.
 - **Linux → Linux:** a Linux sender now sends one monitor (`send.monitor`, numbered as in
   `periscope screens`) instead of the whole X screen, and starts and stops without a terminal: app
   launchers *Periscope: start or stop sending* and *Periscope: sender status*, GNOME hotkey

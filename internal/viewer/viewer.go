@@ -1,5 +1,5 @@
 // Package viewer runs `periscope view`: mpv as an SRT listener, layout modes, overlay opacity for the
-// user's own windows (X11), full-resolution frame capture, and a control socket for all of it.
+// user's own windows (X11 or Windows), full-resolution frame capture, and a control socket for all of it.
 package viewer
 
 import (
@@ -7,11 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -19,12 +19,12 @@ import (
 
 	"github.com/crl-sdn-vpz/periscope/internal/config"
 	"github.com/crl-sdn-vpz/periscope/internal/control"
+	"github.com/crl-sdn-vpz/periscope/internal/desk"
 	"github.com/crl-sdn-vpz/periscope/internal/logfile"
 	"github.com/crl-sdn-vpz/periscope/internal/mpv"
 	"github.com/crl-sdn-vpz/periscope/internal/redact"
 	"github.com/crl-sdn-vpz/periscope/internal/srt"
 	"github.com/crl-sdn-vpz/periscope/internal/supervise"
-	"github.com/crl-sdn-vpz/periscope/internal/x11"
 	"image"
 )
 
@@ -32,11 +32,11 @@ import (
 const SocketName = "view.sock"
 
 type viewer struct {
-	cfg    config.View
-	port   int
-	mpv    *mpv.Client
-	log    *log.Logger
-	x11err error // why window control is unavailable; nil on a working X11 session
+	cfg     config.View
+	port    int
+	mpv     *mpv.Client
+	log     *log.Logger
+	deskErr error // why window control is unavailable (desk.Available); nil when it works
 
 	include, exclude *regexp.Regexp
 
@@ -47,12 +47,12 @@ type viewer struct {
 	opacity   float64 // overlay opacity for windows on the feed's monitor (1 = not faded)
 	peekFrom  float64 // opacity to restore when peek ends; negative when not peeking
 	faded     map[uint32]float64
-	infos     map[uint32]x11.Info
+	infos     map[uint32]desk.Info
 	mpvID     uint32
 	cancel    context.CancelFunc
 
 	monMu    sync.Mutex // the monitor layout, cached: xrandr is a process per call
-	monitors []x11.Monitor
+	monitors []desk.Monitor
 	monAt    time.Time
 }
 
@@ -82,13 +82,21 @@ func Run(ctx context.Context, c config.Config, stateDir, mode string) error {
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	mpvPath, err := ResolveMpv(c.View.Mpv)
+	if err != nil {
+		return err
+	}
 	secrets := redact.New(c.Passphrase, srt.Escape(c.Passphrase))
+	ipc, err := mpv.IPCPath(stateDir)
+	if err != nil {
+		return err
+	}
 	v := &viewer{
 		cfg:       c.View,
 		port:      c.Port,
-		mpv:       &mpv.Client{Socket: filepath.Join(stateDir, "mpv.sock")},
+		mpv:       &mpv.Client{Socket: ipc},
 		log:       log.New(secrets.Writer(lf), "", log.LstdFlags), // it quotes mpv's output
-		x11err:    x11.Available(),
+		deskErr:   desk.Available(),
 		include:   regexp.MustCompile(c.View.OverlayInclude), // validated by ValidateView
 		exclude:   regexp.MustCompile(c.View.OverlayExclude),
 		mode:      mode,
@@ -96,12 +104,12 @@ func Run(ctx context.Context, c config.Config, stateDir, mode string) error {
 		pipCorner: c.View.PipCorner,
 		opacity:   1,
 		faded:     map[uint32]float64{},
-		infos:     map[uint32]x11.Info{},
+		infos:     map[uint32]desk.Info{},
 		peekFrom:  -1,
 		cancel:    cancel,
 	}
-	if v.x11err != nil {
-		v.log.Printf("window control off: %v", v.x11err)
+	if v.deskErr != nil {
+		v.log.Printf("window control off: %v", v.deskErr)
 	}
 
 	inputConf := filepath.Join(stateDir, "input.conf")
@@ -126,8 +134,8 @@ func Run(ctx context.Context, c config.Config, stateDir, mode string) error {
 		supErr <- supervise.Run(ctx, supervise.Options{
 			Name: "mpv",
 			Command: func(ctx context.Context) *exec.Cmd {
-				cmd := exec.CommandContext(ctx, c.View.Mpv, args...)
-				if v.x11err == nil {
+				cmd := exec.CommandContext(ctx, mpvPath, args...)
+				if v.deskErr == nil && runtime.GOOS != "windows" {
 					// Window control is X11: mpv's window must be an X11 one. With both displays around
 					// (WSLg, nested sessions) mpv would pick Wayland and escape our control. Unsetting
 					// isn't enough (libwayland then tries "wayland-0"): a name that doesn't exist makes
@@ -152,7 +160,7 @@ func Run(ctx context.Context, c config.Config, stateDir, mode string) error {
 	}
 	v.log.Printf("listening on srt://0.0.0.0:%d", c.Port)
 
-	if v.x11err == nil {
+	if v.deskErr == nil {
 		// New windows show up through the client list; windows dragged between monitors only
 		// through the periodic pass. Client-list events only wake the loop (a burst, like an app
 		// opening several windows, collapses into one pass).
@@ -164,7 +172,7 @@ func Run(ctx context.Context, c config.Config, stateDir, mode string) error {
 				default:
 				}
 			}
-			if err := x11.WatchClientList(ctx, notify); err != nil && ctx.Err() == nil {
+			if err := desk.WatchClientList(ctx, notify); err != nil && ctx.Err() == nil {
 				v.log.Printf("window watcher stopped: %v", err)
 			}
 		}()
@@ -187,7 +195,7 @@ func Run(ctx context.Context, c config.Config, stateDir, mode string) error {
 	}
 
 	control.Serve(ctx, ln, v.handle)
-	if v.x11err == nil {
+	if v.deskErr == nil {
 		v.mu.Lock()
 		if _, err := v.applyOpacity(1); err != nil {
 			v.log.Printf("restore opacity: %v", err)
@@ -200,6 +208,29 @@ func Run(ctx context.Context, c config.Config, stateDir, mode string) error {
 		return fmt.Errorf("mpv: %w", err)
 	}
 	return nil
+}
+
+// ResolveMpv finds mpv: the configured name or path, then (Windows) where winget and scoop put it.
+func ResolveMpv(configured string) (string, error) {
+	if p, err := exec.LookPath(configured); err == nil {
+		return p, nil
+	}
+	if runtime.GOOS == "windows" {
+		local := os.Getenv("LOCALAPPDATA")
+		candidates := []string{
+			filepath.Join(local, "Microsoft", "WinGet", "Links", "mpv.exe"),
+			filepath.Join(os.Getenv("USERPROFILE"), "scoop", "shims", "mpv.exe"),
+		}
+		// winget can install without a Links shim; then mpv.exe sits in its package dir.
+		matches, _ := filepath.Glob(filepath.Join(local, "Microsoft", "WinGet", "Packages", "shinchiro.mpv*", "mpv.exe"))
+		for _, c := range append(candidates, matches...) {
+			if st, err := os.Stat(c); err == nil && !st.IsDir() {
+				return c, nil
+			}
+		}
+		return "", fmt.Errorf("mpv not found (%q): install it with: winget install shinchiro.mpv, or set view.mpv in the config", configured)
+	}
+	return "", fmt.Errorf("mpv not found (%q): install mpv with SRT support, or set view.mpv in the config", configured)
 }
 
 // noWayland is a Wayland display name that never exists (see where mpv is started).
@@ -219,7 +250,7 @@ func withoutEnv(env []string, name string) []string {
 func waitForSocket(ctx context.Context, path string, limit time.Duration) error {
 	deadline := time.Now().Add(limit)
 	for time.Now().Before(deadline) {
-		if c, err := net.Dial("unix", path); err == nil {
+		if c, err := mpv.Dial(path, time.Second); err == nil {
 			_ = c.Close()
 			return nil
 		}
@@ -229,7 +260,7 @@ func waitForSocket(ctx context.Context, path string, limit time.Duration) error 
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	return fmt.Errorf("mpv did not open its IPC socket within %s", limit)
+	return fmt.Errorf("mpv did not open its IPC server within %s", limit)
 }
 
 func (v *viewer) handle(_ context.Context, r control.Request) (string, error) {
@@ -263,7 +294,7 @@ func (v *viewer) handle(_ context.Context, r control.Request) (string, error) {
 	case "stop":
 		// Restore the windows before answering, so `periscope stop` returns with everything solid.
 		msg := "viewer stopped"
-		if v.x11err == nil {
+		if v.deskErr == nil {
 			v.mu.Lock()
 			n := len(v.faded)
 			if _, err := v.applyOpacity(1); err != nil {
@@ -310,8 +341,8 @@ func (v *viewer) status() string {
 	if peeking {
 		b.WriteString(" (peeking)")
 	}
-	if v.x11err != nil {
-		fmt.Fprintf(&b, " (window control off: %v)", v.x11err)
+	if v.deskErr != nil {
+		fmt.Fprintf(&b, " (window control off: %v)", v.deskErr)
 	}
 	fmt.Fprintf(&b, "\nshots  : %s", v.cfg.ShotDir)
 	return b.String()
@@ -322,13 +353,13 @@ func (v *viewer) status() string {
 // shot saves the current decoded frame at source resolution and returns its path. With region (a
 // rectangle on screen, "x,y,w,h"), it keeps only the part of the frame shown under that rectangle.
 func (v *viewer) shot(region string) (string, error) {
-	var sel x11.Rect
+	var sel desk.Rect
 	if region != "" {
 		if _, err := fmt.Sscanf(region, "%d,%d,%d,%d", &sel.X, &sel.Y, &sel.W, &sel.H); err != nil || sel.W <= 0 || sel.H <= 0 {
 			return "", fmt.Errorf("region %q must be x,y,w,h", region)
 		}
-		if v.x11err != nil {
-			return "", fmt.Errorf("region screenshots need X11 for now: %w", v.x11err)
+		if v.deskErr != nil {
+			return "", fmt.Errorf("region screenshots need window control: %w", v.deskErr)
 		}
 	}
 	var w int
@@ -359,8 +390,11 @@ func (v *viewer) shot(region string) (string, error) {
 			}
 			latest := filepath.Join(v.cfg.ShotDir, "latest.png")
 			_ = os.Remove(latest)
+			// A symlink needs a privilege on Windows: a hard link names the same file there.
 			if err := os.Symlink(path, latest); err != nil {
-				v.log.Printf("latest.png: %v", err)
+				if lerr := os.Link(path, latest); lerr != nil {
+					v.log.Printf("latest.png: %v", errors.Join(err, lerr))
+				}
 			}
 			return path, nil
 		}

@@ -26,13 +26,13 @@ import (
 	"github.com/crl-sdn-vpz/periscope/internal/clipboard"
 	"github.com/crl-sdn-vpz/periscope/internal/config"
 	"github.com/crl-sdn-vpz/periscope/internal/control"
+	"github.com/crl-sdn-vpz/periscope/internal/desk"
 	"github.com/crl-sdn-vpz/periscope/internal/menu"
 	"github.com/crl-sdn-vpz/periscope/internal/paths"
 	"github.com/crl-sdn-vpz/periscope/internal/proc"
 	"github.com/crl-sdn-vpz/periscope/internal/sender"
 	"github.com/crl-sdn-vpz/periscope/internal/ui"
 	"github.com/crl-sdn-vpz/periscope/internal/viewer"
-	"github.com/crl-sdn-vpz/periscope/internal/x11"
 )
 
 // version is set at build time: -ldflags "-X main.version=v0.3.0".
@@ -294,8 +294,8 @@ func cmdView(ctx context.Context, args []string) (string, error) {
 		return "", err
 	}
 	mode := fs.Arg(0)
-	if runtime.GOOS != "linux" {
-		return "", fmt.Errorf("viewing on %s arrives in milestone 3; use a Linux viewer for now", runtime.GOOS)
+	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
+		return "", fmt.Errorf("viewing on %s isn't supported yet; use a Linux or Windows viewer", runtime.GOOS)
 	}
 	c, err := loadConfig()
 	if err != nil {
@@ -317,10 +317,8 @@ func cmdView(ctx context.Context, args []string) (string, error) {
 		}
 		return callViewer("mode", mode)
 	}
-	if mpvPath := c.View.Mpv; mpvPath != "" {
-		if _, err := exec.LookPath(mpvPath); err != nil {
-			return "", fmt.Errorf("%s not found: install mpv (with SRT support)", mpvPath)
-		}
+	if _, err := viewer.ResolveMpv(c.View.Mpv); err != nil {
+		return "", err
 	}
 	daemonArgs := []string{"view", "--foreground"}
 	if mode != "" {
@@ -438,7 +436,7 @@ func cmdStop() (string, error) {
 				// A last sweep from here, after the viewer is gone: nothing can fade a window anymore,
 				// so stop always ends with every window solid (the viewer already restored them).
 				c, cerr := loadConfig()
-				if x11.Available() == nil && (cerr == nil || errors.Is(cerr, config.ErrNotFound)) {
+				if desk.Available() == nil && (cerr == nil || errors.Is(cerr, config.ErrNotFound)) {
 					if _, rerr := viewer.RestoreWindows(c.View); rerr != nil {
 						return out, fmt.Errorf("viewer stopped, but restoring windows failed: %w", rerr)
 					}
@@ -452,8 +450,8 @@ func cmdStop() (string, error) {
 		return out, err
 	}
 	// No viewer: still clean up windows a crashed or killed viewer may have left translucent
-	// (only where periscope can control windows: not on Windows, Wayland or without a display).
-	if x11.Available() != nil {
+	// (only where periscope can control windows: not on Wayland or without a display).
+	if desk.Available() != nil {
 		return "the viewer is not running", nil
 	}
 	c, cerr := loadConfig()
@@ -489,9 +487,9 @@ func cmdToggle(ctx context.Context) (string, error) {
 }
 
 func cmdScreens() (string, error) {
-	ms, err := x11.Monitors()
+	ms, err := desk.Monitors()
 	if err != nil {
-		return "", fmt.Errorf("list monitors (needs X11 and xrandr): %w", err)
+		return "", fmt.Errorf("list monitors: %w", err)
 	}
 	feed := -1
 	if out, err := callViewer("screen", "index"); err == nil {
@@ -556,7 +554,7 @@ func cmdShot(args []string) (string, error) {
 		case a == "--text":
 			text = true
 		case a == "--region":
-			sel, err := selectRegion()
+			sel, err := desk.SelectRegion()
 			if err != nil {
 				return "", err
 			}
@@ -591,32 +589,18 @@ func cmdShot(args []string) (string, error) {
 	return path, nil
 }
 
-// selectRegion lets the user drag a rectangle on screen (slop, X11) and returns it as "x,y,w,h".
-func selectRegion() (string, error) {
-	if os.Getenv("XDG_SESSION_TYPE") == "wayland" {
-		return "", errors.New("region screenshots need an X11 session for now")
-	}
-	if _, err := exec.LookPath("slop"); err != nil {
-		return "", errors.New("selecting a region needs slop: sudo apt install slop (or your distro's package)")
-	}
-	out, err := exec.Command("slop", "--format=%x,%y,%w,%h", "--highlight", "--color=0.27,0.89,0.82,0.25").Output()
-	if err != nil {
-		return "", errors.New("no region selected")
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
 // shotText reads the text in a screenshot with tesseract and (unless copy is false) puts it on the
 // clipboard. It returns the text itself.
 func shotText(path string, copy bool) (string, error) {
-	if _, err := exec.LookPath("tesseract"); err != nil {
-		return "", errors.New("reading text needs tesseract: sudo apt install tesseract-ocr (or your distro's package)")
+	tesseract, err := findTesseract()
+	if err != nil {
+		return "", err
 	}
 	c, err := loadConfig()
 	if err != nil && !errors.Is(err, config.ErrNotFound) {
 		return "", err
 	}
-	out, err := exec.Command("tesseract", path, "-", "-l", c.View.OcrLang).Output()
+	out, err := exec.Command(tesseract, path, "-", "-l", c.View.OcrLang).Output()
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
@@ -635,13 +619,6 @@ func shotText(path string, copy bool) (string, error) {
 		notify("periscope text", fmt.Sprintf("%d characters copied", len([]rune(text))))
 	}
 	return text, nil
-}
-
-// notify shows a desktop notification when notify-send exists (best effort: the result is also printed).
-func notify(title, body string) {
-	if _, err := exec.LookPath("notify-send"); err == nil {
-		_ = exec.Command("notify-send", "-a", "periscope", "-i", "periscope", "-t", "1500", title, body).Run()
-	}
 }
 
 func cmdStatus() string {

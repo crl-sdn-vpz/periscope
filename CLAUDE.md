@@ -114,7 +114,7 @@ Keep `CGO_ENABLED=0` cross-compiles working (`just dist`).
   ffmpeg is launched with `Start-Process -ArgumentList <single string>`, so quote filter/URL args manually.
 - mpv default key bindings are disabled (`--no-input-default-bindings`). Control is through IPC only.
 - Window identity: mpv runs with a fixed title (`PERISCOPE-VIEW` in the binary, `PERISCOPE-D1` in d1).
-- Tests that pgrep/pkill must anchor on the binary (`'^mpv .*srt://'`, `'^[^ ]*ffmpeg .*service_name=periscope'`):
+- Tests that pgrep/pkill must anchor on the binary (`'^[^ ]*mpv .*srt://'`, `'^[^ ]*ffmpeg .*service_name=periscope'`):
   a bare `pkill -f PERISCOPE` also matches any shell whose command line quotes the pattern, including the
   one running the test.
 - Keep the sender free of UI: no windows, tray icons or console output. Logs go to `%LOCALAPPDATA%\periscope`.

@@ -1,9 +1,13 @@
-# Installs the periscope binary from GitHub Releases plus ffmpeg, writes the config, creates the
-# Start menu shortcuts and starts the sender once. It never starts by itself (no logon autostart):
-# start and stop it from Start menu > Periscope. Windows can send in this version; viewing comes later.
+# Installs the periscope binary from GitHub Releases plus its engine (ffmpeg to send, mpv to view),
+# writes the config, creates the Start menu shortcuts and starts the role once. Nothing starts by
+# itself (no logon autostart): start and stop it from Start menu > Periscope.
 #
-# One command (`periscope pair` on the viewer prints it with your values filled in):
+# Send (`periscope pair` on the viewer prints this with your values filled in):
 #   powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/crl-sdn-vpz/periscope/main/install/install.ps1))) -Role send -TargetHost <ip> -Port 9000 -Passphrase '<passphrase>'"
+# View:
+#   powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/crl-sdn-vpz/periscope/main/install/install.ps1))) -Role view"
+#   The viewer asks once for administrator rights (UAC), to let the stream in through Windows
+#   Firewall from your local network only. -NoFirewall skips that.
 #
 # Re-run it any time to update. The config is kept; only values you pass change.
 # $env:PERISCOPE_DOWNLOAD_BASE replaces the release URL (used by tests).
@@ -13,7 +17,8 @@ param(
     [string]$TargetHost,
     [int]$Port = 0,
     [string]$Passphrase,
-    [string]$Version = "latest"
+    [string]$Version = "latest",
+    [switch]$NoFirewall
 )
 
 $ErrorActionPreference = "Stop"
@@ -30,7 +35,7 @@ Write-Host "   periscope installer" -ForegroundColor Cyan
 Write-Host "   see another screen through your windows" -ForegroundColor DarkGray
 Write-Host ""
 
-if ($Role -ne "send") { throw "Only -Role send is supported on Windows for now (viewing on Windows arrives in milestone 3)." }
+if ($Role -ne "send" -and $Role -ne "view") { throw "-Role must be send or view" }
 
 # --- 1. download and verify ----------------------------------------------------
 $base = $env:PERISCOPE_DOWNLOAD_BASE
@@ -68,6 +73,7 @@ if (Test-Path $exe) {
     # "Stop", and "send stop" writes to stderr when no sender runs.
     $ErrorActionPreference = "Continue"
     & $exe send stop 2>&1 | Out-Null
+    & $exe stop 2>&1 | Out-Null
     $ErrorActionPreference = "Stop"
 }
 New-Item -ItemType Directory -Force -Path $bin | Out-Null
@@ -89,9 +95,36 @@ try {
 Remove-Item -Recurse -Force $tmp
 Write-Step ("Installed {0} to {1}" -f (& $exe version), $exe)
 
-# --- 3. ffmpeg -----------------------------------------------------------------
-$haveFfmpeg = (Get-Command ffmpeg -ErrorAction SilentlyContinue) -or
+# --- 3. ffmpeg (send) or mpv (view) -------------------------------------------------
+function Find-Mpv {
+    $c = Get-Command mpv -ErrorAction SilentlyContinue
+    if ($c) { return $c.Source }
+    $links = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links\mpv.exe"
+    if (Test-Path $links) { return $links }
+    $pkg = Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Packages") -Filter mpv.exe -Recurse -ErrorAction SilentlyContinue |
+           Where-Object { $_.FullName -like "*shinchiro.mpv*" } | Select-Object -First 1
+    if ($pkg) { return $pkg.FullName }
+    return $null
+}
+$haveFfmpeg = ($Role -eq "view") -or (Get-Command ffmpeg -ErrorAction SilentlyContinue) -or
               (Test-Path (Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links\ffmpeg.exe"))
+$mpv = $null
+if ($Role -eq "view") {
+    $mpv = Find-Mpv
+    if (-not $mpv) {
+        if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            throw "mpv not found and winget isn't available. Install mpv, then: periscope config set view.mpv <path-to-mpv.exe>"
+        }
+        Write-Step "Installing mpv (winget: shinchiro.mpv)"
+        winget install --id shinchiro.mpv --exact --source winget --silent --accept-package-agreements --accept-source-agreements
+        if ($LASTEXITCODE -ne 0) { throw "winget install shinchiro.mpv failed (exit $LASTEXITCODE)" }
+        $mpv = Find-Mpv
+        if (-not $mpv) { throw "mpv was installed but can't be found; set it with: periscope config set view.mpv <path-to-mpv.exe>" }
+    }
+    if (-not ((& $mpv --list-protocols 2>&1 | Out-String) -match "srt://")) {
+        Write-Warning "This mpv ($mpv) has no SRT support: install shinchiro.mpv (winget) or set view.mpv to one that has it."
+    }
+}
 if (-not $haveFfmpeg) {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
         throw "ffmpeg not found and winget isn't available. Install ffmpeg, then: periscope config set send.ffmpeg <path-to-ffmpeg.exe>"
@@ -109,29 +142,63 @@ if ($Port -gt 0) { $initArgs += @("--port", "$Port") }
 if ($Passphrase) { $initArgs += @("--passphrase", $Passphrase) }
 & $exe @initArgs
 if ($LASTEXITCODE -ne 0) { throw "periscope config init failed (exit $LASTEXITCODE)" }
-if (-not (& $exe config get send.target_host)) {
+if ($Role -eq "send" -and -not (& $exe config get send.target_host)) {
     throw "No target host yet. Run 'periscope pair' on the viewing device and paste the command it prints."
+}
+if ($Role -eq "view") {
+    & $exe config set view.mpv $mpv | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "periscope config set view.mpv failed (exit $LASTEXITCODE)" }
+    $port = & $exe config get port
+    if ($NoFirewall) {
+        Write-Step "Skipping the firewall rule (-NoFirewall): allow UDP $port for mpv yourself"
+    } else {
+        # One rule, for mpv only, for UDP on the periscope port, from the local subnet only (not from
+        # everyone on, say, a cafe's Wi-Fi). Every network profile: home Wi-Fi is often "Public".
+        Write-Step "Letting the stream in: Windows Firewall rule for mpv, UDP $port, local subnet (asks for administrator rights once)"
+        $rule = "Remove-NetFirewallRule -DisplayName 'Periscope viewer' -ErrorAction SilentlyContinue; " +
+                "New-NetFirewallRule -DisplayName 'Periscope viewer' -Direction Inbound -Action Allow -Protocol UDP " +
+                "-LocalPort $port -RemoteAddress LocalSubnet -Profile Any -Program '$($mpv -replace "'", "''")' | Out-Null"
+        $ps = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+        try {
+            $p = Start-Process -FilePath $ps -Verb RunAs -Wait -PassThru -WindowStyle Hidden `
+                 -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $rule)
+            if ($p.ExitCode -ne 0) { throw "exit $($p.ExitCode)" }
+        } catch {
+            Write-Warning "No firewall rule ($_). Windows may block the stream: allow mpv when it asks, or re-run the installer."
+        }
+    }
 }
 
 # --- 5. Start Menu shortcuts + PATH ---------------------------------------------
 # The shortcuts run periscope through conhost --headless: no window, no taskbar entry, no PowerShell.
 # No hotkey: common ones collide with other software (Ctrl+Alt+Shift+P opens Kaspersky's keyboard).
-# The folder is recreated so shortcuts from an older install (with a hotkey) don't linger.
+# Each shortcut is deleted before it is written: CreateShortcut on an existing file keeps its old
+# settings, such as the hotkey older installs set. The other role's shortcuts stay (both roles can be
+# installed on one computer).
 Write-Step "Creating Start menu shortcuts (folder Periscope)"
 $menuDir = Join-Path ([Environment]::GetFolderPath("Programs")) "Periscope"
-if (Test-Path $menuDir) { Remove-Item -Recurse -Force $menuDir }
 New-Item -ItemType Directory -Force -Path $menuDir | Out-Null
 $conhost = Join-Path $env:SystemRoot "System32\conhost.exe"
 $wsh = New-Object -ComObject WScript.Shell
-$shortcuts = @(
-    @{ Name = "Periscope - Start or stop sender"; Target = $conhost; Args = "--headless `"$exe`" send toggle" },
-    @{ Name = "Periscope - Start sender"; Target = $conhost; Args = "--headless `"$exe`" send start" },
-    @{ Name = "Periscope - Stop sender"; Target = $conhost; Args = "--headless `"$exe`" send stop" },
-    @{ Name = "Periscope - Status"; Target = $exe; Args = "send status --pause" },
-    @{ Name = "Periscope - Uninstall"; Target = $exe; Args = "uninstall --pause" }
-)
+if ($Role -eq "send") {
+    $shortcuts = @(
+        @{ Name = "Periscope - Start or stop sender"; Target = $conhost; Args = "--headless `"$exe`" send toggle" },
+        @{ Name = "Periscope - Start sender"; Target = $conhost; Args = "--headless `"$exe`" send start" },
+        @{ Name = "Periscope - Stop sender"; Target = $conhost; Args = "--headless `"$exe`" send stop" },
+        @{ Name = "Periscope - Status"; Target = $exe; Args = "status --pause" }
+    )
+} else {
+    $shortcuts = @(
+        @{ Name = "Periscope - Start or stop viewer"; Target = $conhost; Args = "--headless `"$exe`" toggle" },
+        @{ Name = "Periscope - Menu"; Target = $exe; Args = "menu" },
+        @{ Name = "Periscope - Status"; Target = $exe; Args = "status --pause" }
+    )
+}
+$shortcuts += @{ Name = "Periscope - Uninstall"; Target = $exe; Args = "uninstall --pause" }
 foreach ($sc in $shortcuts) {
-    $lnk = $wsh.CreateShortcut((Join-Path $menuDir ($sc.Name + ".lnk")))
+    $path = Join-Path $menuDir ($sc.Name + ".lnk")
+    if (Test-Path $path) { Remove-Item -Force $path }
+    $lnk = $wsh.CreateShortcut($path)
     $lnk.TargetPath = $sc.Target
     $lnk.Arguments = $sc.Args
     $lnk.WorkingDirectory = $bin
@@ -147,13 +214,26 @@ if (($userPath -split ";") -notcontains $bin) {
 }
 
 # --- 6. start once ---------------------------------------------------------------
-# Same command as the "Start sender" shortcut, so the install proves the shortcut path works.
-Write-Step "Starting the sender (this time only; afterwards use Start menu > Periscope)"
-Start-Process -FilePath $conhost -ArgumentList "--headless `"$exe`" send start"
-Start-Sleep -Seconds 5
-& $exe send status
-Write-Host ""
-Write-Host "Done." -ForegroundColor Green -NoNewline
-Write-Host " You can close this window. The sender runs hidden until you stop it, and does NOT"
-Write-Host "start by itself after a restart. Start menu > Periscope: Start or stop, Start, Stop, Status."
-Write-Host "Logs: $env:LOCALAPPDATA\periscope"
+if ($Role -eq "view") {
+    Write-Step "Starting the viewer (this time only; afterwards use Start menu > Periscope)"
+    & $exe view
+    if ($LASTEXITCODE -ne 0) { throw "the viewer did not start (see: periscope logs)" }
+    Write-Host ""
+    & $exe pair
+    Write-Host ""
+    Write-Host "Done." -ForegroundColor Green -NoNewline
+    Write-Host " The viewer runs until you stop it, and does NOT start by itself after a restart."
+    Write-Host "Start menu > Periscope: Start or stop viewer, Menu (layouts, opacity, screenshots), Status."
+    Write-Host "Logs: $env:LOCALAPPDATA\periscope"
+} else {
+    # Same command as the "Start sender" shortcut, so the install proves the shortcut path works.
+    Write-Step "Starting the sender (this time only; afterwards use Start menu > Periscope)"
+    Start-Process -FilePath $conhost -ArgumentList "--headless `"$exe`" send start"
+    Start-Sleep -Seconds 5
+    & $exe send status
+    Write-Host ""
+    Write-Host "Done." -ForegroundColor Green -NoNewline
+    Write-Host " You can close this window. The sender runs hidden until you stop it, and does NOT"
+    Write-Host "start by itself after a restart. Start menu > Periscope: Start or stop, Start, Stop, Status."
+    Write-Host "Logs: $env:LOCALAPPDATA\periscope"
+}

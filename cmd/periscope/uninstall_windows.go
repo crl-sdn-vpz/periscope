@@ -19,7 +19,7 @@ func uninstallPlan(keepConfig bool) ([]removal, []string, error) {
 		return nil, nil, err
 	}
 	bin := filepath.Join(local, "bin")
-	plan := []removal{{"stop the sender", stopRoles}}
+	plan := []removal{{"stop the viewer and the sender (windows back to solid)", stopRoles}}
 	if exec.Command("schtasks", "/Query", "/TN", "PeriscopeSender").Run() == nil {
 		plan = append(plan, removal{"the logon task from older versions (PeriscopeSender)", func() error {
 			return exec.Command("schtasks", "/Delete", "/TN", "PeriscopeSender", "/F").Run()
@@ -42,7 +42,10 @@ func uninstallPlan(keepConfig bool) ([]removal, []string, error) {
 	plan = append(plan, removal{"the program, logs and older versions (" + local + ")", func() error {
 		return removeAfterExit(local)
 	}})
-	notes := []string{"Kept: ffmpeg (installed with winget; remove it with: winget uninstall Gyan.FFmpeg)."}
+	notes := []string{
+		"Kept: ffmpeg and mpv (installed with winget; remove them with: winget uninstall Gyan.FFmpeg / shinchiro.mpv).",
+		"Kept: the viewer's firewall rule, if any (as administrator: Remove-NetFirewallRule -DisplayName 'Periscope viewer').",
+	}
 	return plan, notes, nil
 }
 

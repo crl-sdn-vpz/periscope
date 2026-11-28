@@ -1,4 +1,5 @@
-// Package clipboard copies screenshots and text with the desktop's clipboard tool (wl-copy or xclip).
+//go:build !windows
+
 package clipboard
 
 import (
