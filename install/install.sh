@@ -74,9 +74,10 @@ p="$HOME/.local/bin/periscope"
 step "Installed $("$p" version) to $p"
 
 if [[ $role == view ]]; then
-    apt="mpv wmctrl xdotool x11-utils x11-xserver-utils xclip wl-clipboard libnotify-bin"
-    dnf="mpv wmctrl xdotool xprop xrandr xclip wl-clipboard libnotify"
-    pac="mpv wmctrl xdotool xorg-xprop xorg-xrandr xclip wl-clipboard libnotify"
+    # + slop (drag a region) and tesseract (text from the screen)
+    apt="mpv wmctrl xdotool x11-utils x11-xserver-utils xclip wl-clipboard libnotify-bin slop tesseract-ocr"
+    dnf="mpv wmctrl xdotool xprop xrandr xclip wl-clipboard libnotify slop tesseract"
+    pac="mpv wmctrl xdotool xorg-xprop xorg-xrandr xclip wl-clipboard libnotify slop tesseract tesseract-data-eng"
 else  # capture (ffmpeg), the monitor layout (xrandr), notifications from the start/stop launcher
     apt="ffmpeg x11-xserver-utils libnotify-bin"
     dnf="ffmpeg xrandr libnotify"

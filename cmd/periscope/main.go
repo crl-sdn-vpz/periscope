@@ -48,7 +48,7 @@ On the device being shown:
   periscope send start|stop|toggle|status
 
 On the device watching:
-  periscope view [mode]           start the viewer in the background (modes: overlay, split-left, split-right, full)
+  periscope view [mode]           start the viewer in the background (modes: overlay, split-left, split-right, full, pip)
   periscope menu                  interactive control: arrows + Enter, or one key per action
   periscope mode <mode|cycle>     change layout
   periscope screens               list monitors (the feed's is marked)
@@ -56,14 +56,15 @@ On the device watching:
   periscope screen [n|next] [--default]   move the feed to monitor n; --default also saves it
   periscope peek                  toggle: fade your windows so the stream is readable
   periscope opacity [v|cycle|reset]
-  periscope shot [--path|--no-clip]   full-res PNG of the stream -> clipboard (image by default)
+  periscope shot [--region] [--text] [--path|--no-clip]   full-res PNG -> clipboard; --region: drag a
+                                  rectangle (or --region=WxH+X+Y); --text: its text instead (tesseract)
   periscope status                viewer and local sender state
   periscope stop                  stop the viewer and make faded windows solid again (also after a crash)
   periscope toggle                start the viewer if it is stopped, stop it if it runs (for hotkeys/launchers)
   periscope test                  start the viewer and play a local test pattern into it
   periscope pair                  print the one-line install command for the sending device
   periscope logs [view|mpv|send|ffmpeg] [-n N] [-f]   show (or follow) a log
-  periscope bind-gnome [--send]   register GNOME hotkeys: viewer Super+Shift+V/S/A/P/M/O/N; --send: Super+Shift+B
+  periscope bind-gnome [--send]   register GNOME hotkeys: viewer Super+Shift+V/S/A/R/T/P/M/O/N; --send: Super+Shift+B
 
 Setup:
   periscope config init [--target-host H] [--port N] [--passphrase P]
@@ -353,7 +354,7 @@ func spawn(dir, name, sockName string, args []string) error {
 	exited := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(exited) }()
 	sock := filepath.Join(dir, sockName)
-	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); {
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); {
 		if _, err := control.Call(sock, control.Request{Cmd: "status"}, 5*time.Second); err == nil {
 			return nil
 		}
@@ -364,7 +365,7 @@ func spawn(dir, name, sockName string, args []string) error {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	return fmt.Errorf("the %s did not come up within 15s (see %s)", name, startLog)
+	return fmt.Errorf("the %s did not come up within 30 s (the first start after installing can be slow; see %s)", name, startLog)
 }
 
 func cmdLogs(ctx context.Context, args []string) (string, error) {
@@ -542,21 +543,40 @@ func cmdScreen(args []string) (string, error) {
 	return strings.TrimSpace(out + "\nmonitor " + n + " saved as the default"), nil
 }
 
+const shotUsage = "usage: periscope shot [--region | --region=WxH+X+Y] [--text] [--path | --no-clip]"
+
 func cmdShot(args []string) (string, error) {
-	copyWhat := "image"
-	if len(args) > 0 {
-		switch args[0] {
-		case "--path":
+	copyWhat, region, text := "image", "", false
+	for _, a := range args {
+		switch {
+		case a == "--path":
 			copyWhat = "path"
-		case "--no-clip":
+		case a == "--no-clip":
 			copyWhat = "none"
+		case a == "--text":
+			text = true
+		case a == "--region":
+			sel, err := selectRegion()
+			if err != nil {
+				return "", err
+			}
+			region = sel
+		case strings.HasPrefix(a, "--region="):
+			var w, h, x, y int
+			if _, err := fmt.Sscanf(strings.TrimPrefix(a, "--region="), "%dx%d+%d+%d", &w, &h, &x, &y); err != nil {
+				return "", errors.New(shotUsage)
+			}
+			region = fmt.Sprintf("%d,%d,%d,%d", x, y, w, h)
 		default:
-			return "", errors.New("usage: periscope shot [--path|--no-clip]")
+			return "", errors.New(shotUsage)
 		}
 	}
-	path, err := callViewer("shot")
+	path, err := callViewer("shot", region)
 	if err != nil {
 		return "", err
+	}
+	if text {
+		return shotText(path, copyWhat != "none")
 	}
 	switch copyWhat {
 	case "image":
@@ -569,6 +589,52 @@ func cmdShot(args []string) (string, error) {
 	}
 	notify("periscope screenshot", filepath.Base(path)+" ("+copyWhat+" copied)")
 	return path, nil
+}
+
+// selectRegion lets the user drag a rectangle on screen (slop, X11) and returns it as "x,y,w,h".
+func selectRegion() (string, error) {
+	if os.Getenv("XDG_SESSION_TYPE") == "wayland" {
+		return "", errors.New("region screenshots need an X11 session for now")
+	}
+	if _, err := exec.LookPath("slop"); err != nil {
+		return "", errors.New("selecting a region needs slop: sudo apt install slop (or your distro's package)")
+	}
+	out, err := exec.Command("slop", "--format=%x,%y,%w,%h", "--highlight", "--color=0.27,0.89,0.82,0.25").Output()
+	if err != nil {
+		return "", errors.New("no region selected")
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// shotText reads the text in a screenshot with tesseract and (unless copy is false) puts it on the
+// clipboard. It returns the text itself.
+func shotText(path string, copy bool) (string, error) {
+	if _, err := exec.LookPath("tesseract"); err != nil {
+		return "", errors.New("reading text needs tesseract: sudo apt install tesseract-ocr (or your distro's package)")
+	}
+	c, err := loadConfig()
+	if err != nil && !errors.Is(err, config.ErrNotFound) {
+		return "", err
+	}
+	out, err := exec.Command("tesseract", path, "-", "-l", c.View.OcrLang).Output()
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			return "", fmt.Errorf("tesseract (%s): %s", c.View.OcrLang, strings.TrimSpace(string(ee.Stderr)))
+		}
+		return "", fmt.Errorf("tesseract: %w", err)
+	}
+	text := strings.TrimSpace(string(out))
+	if text == "" {
+		return "", errors.New("no text found (try a region around the text: periscope shot --region --text)")
+	}
+	if copy {
+		if err := clipboard.CopyText(text); err != nil {
+			return text, fmt.Errorf("read, but not copied: %w", err)
+		}
+		notify("periscope text", fmt.Sprintf("%d characters copied", len([]rune(text))))
+	}
+	return text, nil
 }
 
 // notify shows a desktop notification when notify-send exists (best effort: the result is also printed).
@@ -743,6 +809,7 @@ func cmdMenu() error {
 		{Key: 'l', Section: "layout", Label: "Split left", Run: act("mode", "split-left")},
 		{Key: 'r', Section: "layout", Label: "Split right", Run: act("mode", "split-right")},
 		{Key: 'f', Section: "layout", Label: "Full screen", Run: act("mode", "full")},
+		{Key: 'i', Section: "layout", Label: "Picture-in-picture", Run: act("mode", "pip")},
 		{Key: 'n', Section: "monitor", Label: "Feed to next monitor", Run: act("screen", "next")},
 		{Key: 'd', Section: "monitor", Label: "Keep it there by default", Run: func() (string, error) { return cmdScreen([]string{"--default"}) }},
 		{Key: 'p', Section: "overlay", Label: "Peek (fade / restore)", Run: act("peek")},
@@ -750,6 +817,8 @@ func cmdMenu() error {
 		{Key: '0', Section: "overlay", Label: "Opacity back to 1", Run: act("opacity", "reset")},
 		{Key: 's', Section: "capture", Label: "Screenshot → clipboard", Run: shot()},
 		{Key: 'a', Section: "capture", Label: "Screenshot → copy path", Run: shot("--path")},
+		{Key: 'g', Section: "capture", Label: "Region → clipboard", Run: shot("--region")},
+		{Key: 't', Section: "capture", Label: "Text of a region → clipboard", Run: shot("--region", "--text")},
 	}
 	// A computer configured to send (Linux → Linux, or both roles) also gets its sender here.
 	if c, err := loadConfig(); err == nil && c.Send.TargetHost != "" {
@@ -789,6 +858,8 @@ func cmdBindGnome(args []string) (string, error) {
 		{"periscope-mode", "periscope: cycle layout", "mode cycle", "<Super><Shift>m"},
 		{"periscope-opacity", "periscope: cycle overlay opacity", "opacity cycle", "<Super><Shift>o"},
 		{"periscope-screen", "periscope: feed to next monitor", "screen next", "<Super><Shift>n"},
+		{"periscope-region", "periscope: screenshot of a region", "shot --region", "<Super><Shift>r"},
+		{"periscope-text", "periscope: text of a region to clipboard", "shot --region --text", "<Super><Shift>t"},
 	}
 	if len(args) > 0 && args[0] == "--send" { // a sending computer: just start/stop
 		binds = binds[:0]
