@@ -23,6 +23,7 @@ import (
 	"github.com/crl-sdn-vpz/periscope/internal/redact"
 	"github.com/crl-sdn-vpz/periscope/internal/srt"
 	"github.com/crl-sdn-vpz/periscope/internal/supervise"
+	"github.com/crl-sdn-vpz/periscope/internal/x11"
 )
 
 // SocketName is the sender's control socket inside the state dir.
@@ -71,7 +72,12 @@ func Run(ctx context.Context, c config.Config, stateDir string, logOut io.Writer
 		lg.Print(err)
 		return err
 	}
-	args, err := ffargs.Build(c, runtime.GOOS)
+	region, err := captureRegion(c, lg)
+	if err != nil {
+		lg.Print(err)
+		return err
+	}
+	args, err := ffargs.Build(c, runtime.GOOS, region)
 	if err != nil {
 		lg.Print(err)
 		return err
@@ -136,6 +142,25 @@ func (s *state) describe(c config.Config) string {
 		return fmt.Sprintf("sender : waiting for the viewer at %s, retry in %s (pid %d)\nlast   : %s",
 			target, time.Until(s.retryAt).Round(time.Second), os.Getpid(), s.lastErr)
 	}
+}
+
+// captureRegion returns the monitor x11grab should capture (send.monitor), or nil for the other
+// capture methods. Without a monitor list (no xrandr), monitor 0 falls back to the whole screen.
+func captureRegion(c config.Config, lg *log.Logger) (*ffargs.Region, error) {
+	capture, err := ffargs.Capture(c.Send.Capture, runtime.GOOS)
+	if err != nil || capture != "x11grab" || os.Getenv("DISPLAY") == "" {
+		return nil, nil // Build reports what is wrong with the capture itself
+	}
+	m, err := x11.MonitorAt(c.Send.Monitor)
+	if err != nil {
+		if c.Send.Monitor == 0 {
+			lg.Printf("can't list monitors (%v): sending the whole screen", err)
+			return nil, nil
+		}
+		return nil, fmt.Errorf("send.monitor %d: %w", c.Send.Monitor, err)
+	}
+	lg.Printf("capturing monitor %s", m)
+	return &ffargs.Region{X: m.Rect.X, Y: m.Rect.Y, W: m.Rect.W, H: m.Rect.H}, nil
 }
 
 // ResolveFfmpeg finds ffmpeg: the configured name or path, then (Windows) winget's usual locations.

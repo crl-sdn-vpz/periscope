@@ -17,7 +17,7 @@ func cfg() config.Config {
 // The default Windows command must stay what windows/sender.ps1 (Build-Args) produces, except that
 // the binary also enforces encryption (enforced_encryption=1).
 func TestWindowsDefaultMatchesPowerShellSender(t *testing.T) {
-	got, err := Build(cfg(), "windows")
+	got, err := Build(cfg(), "windows", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestEncoders(t *testing.T) {
 	for _, tc := range cases {
 		c := cfg()
 		c.Send.Encoder, c.Send.Chroma444 = tc.encoder, tc.chroma
-		got, err := Build(c, "windows")
+		got, err := Build(c, "windows", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -67,7 +67,7 @@ func TestEncoders(t *testing.T) {
 func TestCaptureAndScale(t *testing.T) {
 	c := cfg()
 	c.Send.Capture, c.Send.MaxWidth, c.Send.Fps = "gdigrab", 1920, 20
-	got, _ := Build(c, "windows")
+	got, _ := Build(c, "windows", nil)
 	s := strings.Join(got, " ")
 	for _, w := range []string{"-f gdigrab -framerate 20 -draw_mouse 1 -i desktop",
 		"-vf scale=w='min(1920,iw)':h=-2:flags=lanczos,format=yuv444p", "-g 40"} {
@@ -75,12 +75,20 @@ func TestCaptureAndScale(t *testing.T) {
 			t.Errorf("missing %q in %s", w, s)
 		}
 	}
-	if _, err := Build(cfg(), "darwin"); err == nil {
+	if _, err := Build(cfg(), "darwin", nil); err == nil {
 		t.Error("auto capture on darwin should be refused until milestone 3")
 	}
 	t.Setenv("DISPLAY", ":7")
-	got, _ = Build(cfg(), "linux")
+	got, _ = Build(cfg(), "linux", nil)
 	if s := strings.Join(got, " "); !strings.Contains(s, "-f x11grab -framerate 30 -draw_mouse 1 -i :7") {
 		t.Errorf("linux auto capture: %s", s)
+	}
+	got, _ = Build(cfg(), "linux", &Region{X: 1920, Y: 0, W: 1280, H: 1024})
+	if s := strings.Join(got, " "); !strings.Contains(s, "-f x11grab -framerate 30 -draw_mouse 1 -video_size 1280x1024 -i :7+1920,0") {
+		t.Errorf("one monitor: %s", s)
+	}
+	t.Setenv("XDG_SESSION_TYPE", "wayland")
+	if _, err := Build(cfg(), "linux", nil); err == nil || !strings.Contains(err.Error(), "Wayland") {
+		t.Errorf("a Wayland session must be refused, got %v", err)
 	}
 }
