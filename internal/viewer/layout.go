@@ -209,9 +209,11 @@ func (v *viewer) applyMode(mode string) (string, error) {
 			x11.SetState(id, "remove", "maximized_vert", "maximized_horz")); err != nil {
 			return "", err
 		}
-		r := pipRect(mon.Rect, v.cfg.PipSize, v.videoAspect(), v.pipCorner, x11.FrameExtents(id))
+		aspect := v.videoAspect()
 		time.Sleep(150 * time.Millisecond) // let the WM finish leaving fullscreen
-		if err := placeWindow(id, r); err != nil {
+		if err := placeWindow(id, func(ext x11.Extents) x11.Rect {
+			return pipRect(mon.Rect, v.cfg.PipSize, aspect, v.pipCorner, ext)
+		}); err != nil {
 			return "", err
 		}
 		// mpv's ontop can be undone while it leaves fullscreen: set it on the window too, last.
@@ -232,16 +234,16 @@ func (v *viewer) applyMode(mode string) (string, error) {
 			return "", err
 		}
 		r := mon.Rect
-		ext := x11.FrameExtents(id) // decorations, if the WM adds any, must fit in the share too
 		w := int(float64(r.W) * v.cfg.SplitRatio)
 		x := r.X
 		if mode == "split-right" {
 			x = r.X + r.W - w
 		}
-		w -= ext.Left + ext.Right
-		r.H -= ext.Top + ext.Bottom
 		time.Sleep(150 * time.Millisecond) // let the WM finish leaving fullscreen
-		if err := placeWindow(id, x11.Rect{X: x, Y: r.Y, W: w, H: r.H}); err != nil {
+		if err := placeWindow(id, func(ext x11.Extents) x11.Rect {
+			// Decorations, if the WM adds any, must fit in the share too.
+			return x11.Rect{X: x, Y: r.Y, W: w - ext.Left - ext.Right, H: r.H - ext.Top - ext.Bottom}
+		}); err != nil {
 			return "", err
 		}
 		if _, err := v.applyOpacity(1); err != nil {
@@ -251,10 +253,14 @@ func (v *viewer) applyMode(mode string) (string, error) {
 	}
 }
 
-// placeWindow moves and sizes a window, then checks it stayed there: leaving fullscreen, mpv
-// restores its earlier geometry asynchronously, which on a slow machine lands after our move.
-func placeWindow(id uint32, r x11.Rect) error {
-	for try := 0; try < 3; try++ {
+// placeWindow moves and sizes a window to target(its decorations): X/Y place the frame, W/H size
+// the window itself. It then checks the window stayed there and tries again: leaving fullscreen,
+// mpv restores its earlier geometry and the WM may (re)decorate it, both asynchronously, which on
+// a slow machine lands after our move. Decorations are re-read on every try for that reason.
+func placeWindow(id uint32, target func(x11.Extents) x11.Rect) error {
+	for try := 0; try < 4; try++ {
+		ext := x11.FrameExtents(id)
+		r := target(ext)
 		if err := x11.MoveResize(id, r.X, r.Y, r.W, r.H); err != nil {
 			return err
 		}
@@ -263,8 +269,9 @@ func placeWindow(id uint32, r x11.Rect) error {
 		if err != nil {
 			return err
 		}
+		inner := x11.Rect{X: r.X + ext.Left, Y: r.Y + ext.Top, W: r.W, H: r.H}
 		for _, w := range ws {
-			if w.ID == id && near(w.Rect, r) {
+			if w.ID == id && x11.FrameExtents(id) == ext && (near(w.Rect, inner) || near(w.Rect, r)) {
 				return nil
 			}
 		}
