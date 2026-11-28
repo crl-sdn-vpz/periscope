@@ -14,17 +14,17 @@ packages, audio. Small ones first; each grouped with the phase it belongs with.
 
 ## v0.4: every direction streams
 
-### Phase 1: Linux → Linux 🚧
-- [ ] Linux sender captures one monitor (`send.monitor`, xrandr geometry), not the whole X screen
-- [ ] Clear refusal when sending from a Wayland session (needs PipeWire capture: parked)
-- [ ] Start/stop a Linux sender without a terminal: app launchers, `periscope bind-gnome --send`
-      (Super+Shift+V), a desktop notification on toggle
-- [ ] Menu: start/stop this computer's sender, when it is configured as one
-- [ ] Installer `--role send` installs what capture needs (ffmpeg, xrandr) and the launchers
-- [ ] e2e: a real x11grab sender on a second display, with monitor selection checked by pixel color
-- [ ] Docs: README (Linux sender), CHANGELOG
+### Phase 1: Linux → Linux ✅
+- [x] Linux sender captures one monitor (`send.monitor`, xrandr geometry), not the whole X screen
+- [x] Clear refusal when sending from a Wayland session (needs PipeWire capture: parked)
+- [x] Start/stop a Linux sender without a terminal: app launchers, `periscope bind-gnome --send`
+      (Super+Shift+B), a desktop notification on toggle
+- [x] Menu: start/stop this computer's sender, when it is configured as one
+- [x] Installer `--role send` installs what capture needs (ffmpeg, xrandr) and the launchers
+- [x] e2e: a real x11grab sender on a second display, with monitor selection checked by pixel color
+- [x] Docs: README (Linux sender), CHANGELOG
 
-### Phase 2: small viewer features ⬜
+### Phase 2: small viewer features 🚧
 - [ ] Picture-in-picture layout: a small always-on-top corner view (`periscope mode pip`, size/corner in config)
 - [ ] Region screenshot: `periscope shot --region` (drag a rectangle over the feed, mapped to source
       pixels with letterboxing accounted for)

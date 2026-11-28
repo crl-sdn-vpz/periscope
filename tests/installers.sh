@@ -78,6 +78,17 @@ bash "$ROOT/install/install.sh" --no-start >/dev/null 2>&1
 [[ "$("$P" config get passphrase)" == "$pass" ]] && ok "same passphrase after reinstall" || fail "passphrase changed"
 "$P" uninstall --yes >/dev/null 2>&1
 
+echo "== send role (a Linux sender)"
+bash -s -- --role send --target-host 127.0.0.1 --passphrase abcdefghij12345 --no-start \
+    < "$ROOT/install/install.sh" > "$TMP/install-send.log" 2>&1
+check "sender installed"                grep -q "Installed. Start with: periscope send" "$TMP/install-send.log"
+check "sender launchers installed"      test -f "$apps/periscope-send-toggle.desktop" -a -f "$apps/periscope-send-status.desktop"
+check "no viewer launchers on a sender" test ! -e "$apps/periscope-toggle.desktop"
+check "launcher toggles the sender"     grep -q '^Exec=".*periscope" send toggle$' "$apps/periscope-send-toggle.desktop"
+check "target host configured"          bash -c "[[ \$('$P' config get send.target_host) == 127.0.0.1 ]]"
+"$P" uninstall --yes >/dev/null 2>&1
+check "uninstall removes sender launchers" bash -c "! ls '$apps'/periscope-* 2>/dev/null | grep -q ."
+
 echo
 if (( fails == 0 )); then echo "ALL PASSED"; else echo "$fails FAILED (logs: $TMP)"; trap - EXIT; fi
 exit $(( fails > 0 ))

@@ -177,7 +177,20 @@ Right-click an entry → **Pin to Start** or **Pin to taskbar** to keep it at ha
 hotkey: right-click → *Open file location* → *Properties* → *Shortcut key*. In a terminal it's the
 same: `periscope send start | stop | toggle | status`.
 
-On a Linux sender: `periscope send --detach` to start, `periscope send stop` to stop.
+### On the computer being shown (Linux)
+
+A Linux computer can be the one being shown too (Linux → Linux), from an **X11 (Xorg) session**.
+As on Windows, nothing runs until you start it:
+
+| To | Do this |
+|---|---|
+| Start or stop sending | app grid → **Periscope: start or stop sending**, or **Super+Shift+B** (GNOME, after `periscope bind-gnome --send`) |
+| See whether it runs | app grid → **Periscope: sender status** |
+| Pick the monitor to send | `periscope screens` lists them; `periscope config set send.monitor 1`, then stop and start |
+| From a terminal | `periscope send start` · `send stop` · `send toggle` · `send status` |
+
+A computer that both watches and is watched also gets **Start or stop sending** (`b`) in `periscope menu`.
+Sending from a Wayland session isn't supported yet: log into the "on Xorg" session to send.
 
 ## Configuration
 
@@ -192,7 +205,7 @@ Each computer has one JSON file: `~/.config/periscope/config.json` on Linux,
 | `passphrase` | random | 10–79 characters. Same on both sides. |
 | `latency_ms` | `80` | SRT buffer. Raise to 200+ on Wi-Fi if the picture stutters (both sides). |
 | `send.target_host` | | The viewer's LAN IP. |
-| `send.monitor` | `0` | Which monitor to send (0 = primary). |
+| `send.monitor` | `0` | Which monitor to send: 0 = primary on Windows; on Linux as `periscope screens` numbers them. |
 | `send.fps` | `30` | Frames per second. |
 | `send.encoder` | `x264` | `x264` (CPU, sharpest), `nvenc` (NVIDIA), `qsv` (Intel), `amf` (AMD). |
 | `send.quality` | `18` | Lower = sharper and more bandwidth; 16–20 keeps text crisp. |
