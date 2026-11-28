@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"strconv"
 	"sync/atomic"
 	"time"
@@ -29,7 +28,9 @@ func Args(url, ipcSocket, inputConf, secretConf string, screen int) []string {
 		"--demuxer-lavf-o-add=fflags=+nobuffer", "--demuxer-lavf-probesize=32", "--demuxer-lavf-analyzeduration=0.2",
 		"--loop-playlist=inf", "--idle=yes", "--force-window=immediate",
 		"--no-audio", "--hwdec=auto-safe", "--keepaspect=yes", "--border=no",
-		"--fs", "--fs-screen=" + s, "--screen=" + s, "--ontop=no",
+		// Full screen on whichever monitor holds the window: periscope moves it (mpv numbers monitors
+		// its own way, which on Windows can differ from `periscope screens`).
+		"--fs", "--fs-screen=current", "--screen=" + s, "--ontop=no",
 		"--cursor-autohide=always", "--osd-level=0", "--no-osc",
 		"--no-input-default-bindings", "--input-conf=" + inputConf,
 		"--input-ipc-server=" + ipcSocket,
@@ -71,7 +72,7 @@ func (c *Client) Command(args ...any) (json.RawMessage, error) {
 	if timeout == 0 {
 		timeout = 3 * time.Second
 	}
-	conn, err := net.DialTimeout("unix", c.Socket, timeout)
+	conn, err := Dial(c.Socket, timeout)
 	if err != nil {
 		return nil, fmt.Errorf("mpv is not reachable: %w", err)
 	}

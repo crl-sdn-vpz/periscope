@@ -130,6 +130,21 @@ jobs:
           Stop-Process -Id $listen.Id, $srv.Id -ErrorAction SilentlyContinue
           # The runner exits with the last native exit code: the final `send status` is 1 on purpose.
           exit 0
+      - name: Windows viewer end to end (install.ps1 -Role view, sender -> viewer, layouts, opacity, shots)
+        shell: powershell
+        run: |
+          Get-Command winget -ErrorAction SilentlyContinue | Format-List Source, Version
+          $srv = Start-Process -FilePath python -ArgumentList "-m","http.server","8765","--directory","dist" -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 3
+          $env:PERISCOPE_DOWNLOAD_BASE = "http://127.0.0.1:8765"
+          & .\tests\windows-viewer.ps1
+          $code = $LASTEXITCODE
+          Stop-Process -Id $srv.Id -ErrorAction SilentlyContinue
+          exit $code
+      - name: Viewer logs on failure
+        if: failure()
+        shell: powershell
+        run: Get-ChildItem "$env:LOCALAPPDATA\periscope\*.log" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_ -Tail 40 }
       - name: Desktop capture probe (informational)
         if: always()
         continue-on-error: true

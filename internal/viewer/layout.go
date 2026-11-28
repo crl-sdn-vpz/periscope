@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/crl-sdn-vpz/periscope/internal/config"
+	"github.com/crl-sdn-vpz/periscope/internal/desk"
 	"github.com/crl-sdn-vpz/periscope/internal/mpv"
-	"github.com/crl-sdn-vpz/periscope/internal/x11"
 )
 
 // ---- monitors ---------------------------------------------------------------------
@@ -21,11 +21,11 @@ import (
 const monitorTTL = 10 * time.Second
 
 // monitorList returns the monitor layout, from cache when it is fresh (fresh forces a reload).
-func (v *viewer) monitorList(fresh bool) ([]x11.Monitor, error) {
+func (v *viewer) monitorList(fresh bool) ([]desk.Monitor, error) {
 	v.monMu.Lock()
 	defer v.monMu.Unlock()
 	if fresh || v.monitors == nil || time.Since(v.monAt) > monitorTTL {
-		ms, err := x11.Monitors()
+		ms, err := desk.Monitors()
 		if err != nil {
 			return nil, err
 		}
@@ -35,17 +35,17 @@ func (v *viewer) monitorList(fresh bool) ([]x11.Monitor, error) {
 }
 
 // monitorAt returns monitor n from the cached layout.
-func (v *viewer) monitorAt(n int) (x11.Monitor, error) {
+func (v *viewer) monitorAt(n int) (desk.Monitor, error) {
 	ms, err := v.monitorList(false)
 	if err != nil {
-		return x11.Monitor{}, err
+		return desk.Monitor{}, err
 	}
 	for _, m := range ms {
 		if m.Index == n {
 			return m, nil
 		}
 	}
-	return x11.Monitor{}, fmt.Errorf("no monitor %d (there are %d: periscope screens)", n, len(ms))
+	return desk.Monitor{}, fmt.Errorf("no monitor %d (there are %d: periscope screens)", n, len(ms))
 }
 
 // screenLabel describes the feed's monitor for status lines.
@@ -53,7 +53,7 @@ func (v *viewer) screenLabel() string {
 	v.mu.Lock()
 	n := v.screen
 	v.mu.Unlock()
-	if v.x11err != nil {
+	if v.deskErr != nil {
 		return fmt.Sprintf("monitor %d", n)
 	}
 	ms, err := v.monitorList(false)
@@ -74,7 +74,7 @@ func (v *viewer) setScreen(arg string) (string, error) {
 		return "feed on " + v.screenLabel(), nil
 	}
 	count := 1
-	if v.x11err == nil {
+	if v.deskErr == nil {
 		ms, err := v.monitorList(true) // the user is picking one: read the current layout
 		if err != nil {
 			return "", err
@@ -88,11 +88,11 @@ func (v *viewer) setScreen(arg string) (string, error) {
 		n = (v.screen + 1) % count
 	} else {
 		var err error
-		if n, err = strconv.Atoi(arg); err != nil || n < 0 || (v.x11err == nil && n >= count) {
+		if n, err = strconv.Atoi(arg); err != nil || n < 0 || (v.deskErr == nil && n >= count) {
 			return "", fmt.Errorf("monitor must be next or 0-%d (periscope screens), got %q", count-1, arg)
 		}
 	}
-	if v.x11err != nil {
+	if v.deskErr != nil {
 		// No window control: let mpv pick the output, then re-enter fullscreen there.
 		if err := errors.Join(v.mpv.Set("fs-screen", n), v.mpv.Set("screen", n),
 			v.mpv.Set("fullscreen", false), v.mpv.Set("fullscreen", v.mode != "split-left" && v.mode != "split-right")); err != nil {
@@ -117,7 +117,7 @@ func (v *viewer) setScreen(arg string) (string, error) {
 func (v *viewer) mpvWindow() (uint32, error) {
 	pattern := "^" + mpv.Title + "$"
 	for i := 0; i < 50; i++ {
-		if id, err := x11.FindByName(pattern); err == nil {
+		if id, err := desk.FindByName(pattern); err == nil {
 			v.mpvID = id
 			return id, nil
 		}
@@ -136,20 +136,20 @@ func (v *viewer) setMode(mode string) (string, error) {
 		i := slices.Index(config.Corners, v.pipCorner)
 		v.pipCorner = config.Corners[(i+1)%len(config.Corners)]
 	}
-	if v.x11err != nil {
+	if v.deskErr != nil {
 		var err error
 		note := ""
 		switch mode {
 		case "pip":
 			err = errors.Join(v.mpv.Set("fullscreen", false), v.mpv.Set("ontop", true))
-			note = " (size and place it with your desktop: " + v.x11err.Error() + ")"
+			note = " (size and place it with your desktop: " + v.deskErr.Error() + ")"
 		case "full":
 			err = errors.Join(v.mpv.Set("fullscreen", true), v.mpv.Set("ontop", true))
 		case "overlay":
 			err = errors.Join(v.mpv.Set("ontop", false), v.mpv.Set("fullscreen", true))
 		default:
 			err = errors.Join(v.mpv.Set("ontop", false), v.mpv.Set("fullscreen", false))
-			note = " (place the window with your desktop's tiling keys: " + v.x11err.Error() + ")"
+			note = " (place the window with your desktop's tiling keys: " + v.deskErr.Error() + ")"
 		}
 		if err != nil {
 			return "", err
@@ -184,7 +184,7 @@ func (v *viewer) applyMode(mode string) (string, error) {
 		}
 		if mode == "overlay" {
 			if err := errors.Join(v.mpv.Set("ontop", false), v.mpv.Set("fullscreen", true),
-				x11.SetState(id, "add", "below", "skip_taskbar")); err != nil {
+				desk.SetState(id, "add", "below", "skip_taskbar")); err != nil {
 				return "", err
 			}
 			n, err := v.applyOpacity(v.cfg.OverlayOpacity)
@@ -193,7 +193,7 @@ func (v *viewer) applyMode(mode string) (string, error) {
 			}
 			return "mode: overlay" + where + fadedNote(n, v.cfg.OverlayOpacity, mon), nil
 		}
-		if err := errors.Join(x11.SetState(id, "remove", "below"), v.mpv.Set("fullscreen", true),
+		if err := errors.Join(desk.SetState(id, "remove", "below"), v.mpv.Set("fullscreen", true),
 			v.mpv.Set("ontop", true)); err != nil {
 			return "", err
 		}
@@ -207,19 +207,19 @@ func (v *viewer) applyMode(mode string) (string, error) {
 		if err := errors.Join(v.mpv.Set("fullscreen", false), v.mpv.Set("ontop", true), v.mpv.Set("border", false)); err != nil {
 			return "", err
 		}
-		if err := errors.Join(x11.SetState(id, "remove", "below", "fullscreen"),
-			x11.SetState(id, "remove", "maximized_vert", "maximized_horz")); err != nil {
+		if err := errors.Join(desk.SetState(id, "remove", "below", "fullscreen"),
+			desk.SetState(id, "remove", "maximized_vert", "maximized_horz")); err != nil {
 			return "", err
 		}
 		aspect := v.videoAspect()
 		time.Sleep(150 * time.Millisecond) // let the WM finish leaving fullscreen
-		if err := placeWindow(id, func(ext x11.Extents) x11.Rect {
+		if err := placeWindow(id, func(ext desk.Extents) desk.Rect {
 			return pipRect(mon.Rect, v.cfg.PipSize, aspect, v.pipCorner, ext)
 		}); err != nil {
 			return "", err
 		}
 		// mpv's ontop can be undone while it leaves fullscreen: set it on the window too, last.
-		if err := x11.SetState(id, "add", "above"); err != nil {
+		if err := desk.SetState(id, "add", "above"); err != nil {
 			return "", err
 		}
 		if _, err := v.applyOpacity(1); err != nil {
@@ -231,8 +231,8 @@ func (v *viewer) applyMode(mode string) (string, error) {
 			return "", err
 		}
 		// wmctrl changes at most two state flags per call.
-		if err := errors.Join(x11.SetState(id, "remove", "below", "fullscreen"),
-			x11.SetState(id, "remove", "maximized_vert", "maximized_horz")); err != nil {
+		if err := errors.Join(desk.SetState(id, "remove", "below", "fullscreen"),
+			desk.SetState(id, "remove", "maximized_vert", "maximized_horz")); err != nil {
 			return "", err
 		}
 		r := mon.Rect
@@ -242,9 +242,9 @@ func (v *viewer) applyMode(mode string) (string, error) {
 			x = r.X + r.W - w
 		}
 		time.Sleep(150 * time.Millisecond) // let the WM finish leaving fullscreen
-		if err := placeWindow(id, func(ext x11.Extents) x11.Rect {
+		if err := placeWindow(id, func(ext desk.Extents) desk.Rect {
 			// Decorations, if the WM adds any, must fit in the share too.
-			return x11.Rect{X: x, Y: r.Y, W: w - ext.Left - ext.Right, H: r.H - ext.Top - ext.Bottom}
+			return desk.Rect{X: x, Y: r.Y, W: w - ext.Left - ext.Right, H: r.H - ext.Top - ext.Bottom}
 		}); err != nil {
 			return "", err
 		}
@@ -259,24 +259,24 @@ func (v *viewer) applyMode(mode string) (string, error) {
 // the window itself. It then checks the window stayed there and tries again: leaving fullscreen,
 // mpv restores its earlier geometry and the WM may (re)decorate it, both asynchronously, which on
 // a slow machine lands after our move. Decorations are re-read on every try for that reason.
-func placeWindow(id uint32, target func(x11.Extents) x11.Rect) error {
+func placeWindow(id uint32, target func(desk.Extents) desk.Rect) error {
 	for try := 0; try < 4; try++ {
-		ext := x11.FrameExtents(id)
+		ext := desk.FrameExtents(id)
 		r := target(ext)
-		if err := x11.MoveResize(id, r.X, r.Y, r.W, r.H); err != nil {
+		if err := desk.MoveResize(id, r.X, r.Y, r.W, r.H); err != nil {
 			return err
 		}
 		time.Sleep(250 * time.Millisecond)
-		ws, err := x11.Windows()
+		ws, err := desk.Windows()
 		if err != nil {
 			return err
 		}
 		// Where the window itself should be. wmctrl reports a decorated window shifted by its
 		// decorations once more (seen with openbox), so that reading counts too.
-		inner := x11.Rect{X: r.X + ext.Left, Y: r.Y + ext.Top, W: r.W, H: r.H}
-		shifted := x11.Rect{X: inner.X + ext.Left, Y: inner.Y + ext.Top, W: r.W, H: r.H}
+		inner := desk.Rect{X: r.X + ext.Left, Y: r.Y + ext.Top, W: r.W, H: r.H}
+		shifted := desk.Rect{X: inner.X + ext.Left, Y: inner.Y + ext.Top, W: r.W, H: r.H}
 		for _, w := range ws {
-			if w.ID == id && x11.FrameExtents(id) == ext && (near(w.Rect, inner) || near(w.Rect, shifted)) {
+			if w.ID == id && desk.FrameExtents(id) == ext && (near(w.Rect, inner) || near(w.Rect, shifted)) {
 				return nil
 			}
 		}
@@ -285,7 +285,7 @@ func placeWindow(id uint32, target func(x11.Extents) x11.Rect) error {
 }
 
 // near reports whether two rectangles match within a few pixels (window managers round).
-func near(a, b x11.Rect) bool {
+func near(a, b desk.Rect) bool {
 	d := func(x, y int) bool { return x-y <= 4 && y-x <= 4 }
 	return d(a.X, b.X) && d(a.Y, b.Y) && d(a.W, b.W) && d(a.H, b.H)
 }
@@ -293,8 +293,8 @@ func near(a, b x11.Rect) bool {
 // moveToMonitor puts a (possibly fullscreen) window on mon unless it is already there. The WM
 // fullscreens a window on the monitor that holds it, so it leaves fullscreen, moves, and the caller
 // re-enters fullscreen.
-func (v *viewer) moveToMonitor(id uint32, mon x11.Monitor) error {
-	ws, err := x11.Windows()
+func (v *viewer) moveToMonitor(id uint32, mon desk.Monitor) error {
+	ws, err := desk.Windows()
 	if err != nil {
 		return err
 	}
@@ -308,7 +308,7 @@ func (v *viewer) moveToMonitor(id uint32, mon x11.Monitor) error {
 	}
 	time.Sleep(150 * time.Millisecond)
 	r := mon.Rect
-	if err := x11.MoveResize(id, r.X+r.W/4, r.Y+r.H/4, r.W/2, r.H/2); err != nil {
+	if err := desk.MoveResize(id, r.X+r.W/4, r.Y+r.H/4, r.W/2, r.H/2); err != nil {
 		return err
 	}
 	time.Sleep(150 * time.Millisecond)
@@ -340,18 +340,20 @@ func (v *viewer) videoAspect() float64 {
 // skipReason says why a window is never faded ("" if it may be): the feed itself, the desktop or a
 // panel/dock (by window type: the desktop number can't tell, since GNOME puts every window on a
 // non-primary monitor on all desktops), or the class filters. Callers hold v.mu.
-func (v *viewer) skipReason(w x11.Window) string {
+func (v *viewer) skipReason(w desk.Window) string {
 	if w.ID == v.mpvID {
 		return "the feed"
 	}
 	info, ok := v.infos[w.ID]
 	if !ok {
-		info = x11.WindowInfo(w.ID)
+		info = desk.WindowInfo(w.ID)
 		v.infos[w.ID] = info
 	}
 	switch {
 	case info.Background():
 		return "desktop/panel (" + strings.Join(info.Types, ",") + ")"
+	case info.Locked != "":
+		return info.Locked
 	case v.cfg.OverlayInclude != "" && !v.include.MatchString(info.Class):
 		return "not in view.overlay_include"
 	case v.cfg.OverlayExclude != "" && v.exclude.MatchString(info.Class):
@@ -360,16 +362,16 @@ func (v *viewer) skipReason(w x11.Window) string {
 	return ""
 }
 
-func (v *viewer) eligible(w x11.Window) bool { return v.skipReason(w) == "" }
+func (v *viewer) eligible(w desk.Window) bool { return v.skipReason(w) == "" }
 
 // windowsReport lists every managed window and what fading does with it, for `periscope windows`.
 func (v *viewer) windowsReport() (string, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.x11err != nil {
-		return "", v.x11err
+	if v.deskErr != nil {
+		return "", v.deskErr
 	}
-	ws, err := x11.Windows()
+	ws, err := desk.Windows()
 	if err != nil {
 		return "", err
 	}
@@ -407,14 +409,14 @@ func (v *viewer) windowsReport() (string, error) {
 // With o = 1 it clears the property on every eligible window, also ones a crashed run left faded.
 // Callers hold v.mu.
 func (v *viewer) applyOpacity(o float64) (int, error) {
-	if v.x11err != nil {
-		return 0, v.x11err
+	if v.deskErr != nil {
+		return 0, v.deskErr
 	}
-	ws, err := x11.Windows()
+	ws, err := desk.Windows()
 	if err != nil {
 		return 0, err
 	}
-	var mon x11.Monitor
+	var mon desk.Monitor
 	if o < 0.999 { // restoring needs no monitor, so it works even if the monitor setup changed
 		if mon, err = v.monitorAt(v.screen); err != nil {
 			return 0, err
@@ -439,7 +441,7 @@ func (v *viewer) applyOpacity(o float64) (int, error) {
 		}
 		if want >= 0.999 {
 			if _, faded := v.faded[w.ID]; faded || o >= 0.999 {
-				if err := x11.SetOpacity(w.ID, 1); err != nil {
+				if err := desk.SetOpacity(w.ID, 1); err != nil {
 					errs = append(errs, err)
 				}
 				delete(v.faded, w.ID)
@@ -448,7 +450,7 @@ func (v *viewer) applyOpacity(o float64) (int, error) {
 		}
 		n++
 		if cur, ok := v.faded[w.ID]; !ok || math.Abs(cur-want) > 0.001 {
-			if err := x11.SetOpacity(w.ID, want); err != nil {
+			if err := desk.SetOpacity(w.ID, want); err != nil {
 				errs = append(errs, err)
 				continue
 			}
@@ -475,7 +477,7 @@ func (v *viewer) applyOpacity(o float64) (int, error) {
 // RestoreWindows makes every window that overlay may fade solid again, without a running viewer:
 // `periscope stop` uses it to clean up after a viewer that crashed or was killed.
 func RestoreWindows(c config.View) (int, error) {
-	if err := x11.Available(); err != nil {
+	if err := desk.Available(); err != nil {
 		return 0, err
 	}
 	include, err := regexp.Compile(c.OverlayInclude)
@@ -486,19 +488,19 @@ func RestoreWindows(c config.View) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	v := &viewer{cfg: c, include: include, exclude: exclude, infos: map[uint32]x11.Info{}}
-	if id, err := x11.FindByName("^" + mpv.Title + "$"); err == nil {
+	v := &viewer{cfg: c, include: include, exclude: exclude, infos: map[uint32]desk.Info{}}
+	if id, err := desk.FindByName("^" + mpv.Title + "$"); err == nil {
 		v.mpvID = id
 	}
-	ws, err := x11.Windows()
+	ws, err := desk.Windows()
 	if err != nil {
 		return 0, err
 	}
 	n := 0
 	var errs []error
 	for _, w := range ws {
-		if v.eligible(w) && x11.HasOpacity(w.ID) {
-			if err := x11.SetOpacity(w.ID, 1); err != nil {
+		if v.eligible(w) && desk.HasOpacity(w.ID) {
+			if err := desk.SetOpacity(w.ID, 1); err != nil {
 				errs = append(errs, err)
 				continue
 			}
@@ -512,6 +514,11 @@ func RestoreWindows(c config.View) (int, error) {
 func (v *viewer) reconcile() {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.mode == "overlay" && v.mpvID != 0 {
+		if err := desk.KeepBelow(v.mpvID); err != nil { // Windows: a feed raised by the shell goes back
+			v.log.Printf("keep the feed below: %v", err)
+		}
+	}
 	if v.opacity >= 0.999 && len(v.faded) == 0 {
 		return
 	}
@@ -521,7 +528,7 @@ func (v *viewer) reconcile() {
 }
 
 // fadedNote tells the user what an opacity change touched, including when it touched nothing.
-func fadedNote(n int, o float64, mon x11.Monitor) string {
+func fadedNote(n int, o float64, mon desk.Monitor) string {
 	if n == 0 && o < 0.999 {
 		return fmt.Sprintf(" (none of your windows are on monitor %d (%s) yet: move one there, or put the feed where you work: periscope screen next)", mon.Index, mon.Name)
 	}

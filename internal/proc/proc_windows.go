@@ -51,7 +51,8 @@ func tie(cmd *exec.Cmd) error {
 	if err := joinKillOnCloseJob(); err != nil {
 		return err
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	// No console for console programs (ffmpeg). Not HideWindow: it would also hide mpv's window.
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 	return nil
 }
 

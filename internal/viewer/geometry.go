@@ -4,7 +4,7 @@ import (
 	"errors"
 	"image"
 
-	"github.com/crl-sdn-vpz/periscope/internal/x11"
+	"github.com/crl-sdn-vpz/periscope/internal/desk"
 )
 
 // pipMargin keeps the picture-in-picture window off the monitor's edges (and panels).
@@ -13,7 +13,7 @@ const pipMargin = 32
 // pipRect places a picture-in-picture window in a corner of mon: size is its width as a share of the
 // monitor's width, aspect the video's width/height, so the window has no black bars. W and H are the
 // window's own (client) size; X and Y place its frame, so decorations (ext) stay on the monitor too.
-func pipRect(mon x11.Rect, size, aspect float64, corner string, ext x11.Extents) x11.Rect {
+func pipRect(mon desk.Rect, size, aspect float64, corner string, ext desk.Extents) desk.Rect {
 	if aspect <= 0 {
 		aspect = 16.0 / 9
 	}
@@ -33,7 +33,7 @@ func pipRect(mon x11.Rect, size, aspect float64, corner string, ext x11.Extents)
 	case "top-right":
 		y = mon.Y + pipMargin
 	}
-	return x11.Rect{X: x, Y: y, W: w, H: h}
+	return desk.Rect{X: x, Y: y, W: w, H: h}
 }
 
 // osdDimensions is mpv's osd-dimensions: the window's size and the black bars around the video.
@@ -49,7 +49,7 @@ type osdDimensions struct {
 // sourceRegion maps a rectangle selected on screen to the video's own pixels: win is the feed
 // window on screen, osd where the video sits inside it (bars excluded), vw x vh the video size.
 // The selection is clipped to the video; one outside it is an error.
-func sourceRegion(sel, win x11.Rect, osd osdDimensions, vw, vh int) (image.Rectangle, error) {
+func sourceRegion(sel, win desk.Rect, osd osdDimensions, vw, vh int) (image.Rectangle, error) {
 	areaW, areaH := osd.W-osd.Ml-osd.Mr, osd.H-osd.Mt-osd.Mb
 	if areaW <= 0 || areaH <= 0 || vw <= 0 || vh <= 0 {
 		return image.Rectangle{}, errors.New("the feed isn't showing any video")

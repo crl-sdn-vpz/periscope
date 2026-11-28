@@ -7,18 +7,18 @@ import (
 	"image/png"
 	"os"
 
+	"github.com/crl-sdn-vpz/periscope/internal/desk"
 	"github.com/crl-sdn-vpz/periscope/internal/mpv"
-	"github.com/crl-sdn-vpz/periscope/internal/x11"
 )
 
 // regionToSource maps a rectangle on screen to the stream's pixels: through the feed window's
 // position, mpv's black bars (osd-dimensions) and the video size.
-func (v *viewer) regionToSource(sel x11.Rect) (image.Rectangle, error) {
-	ws, err := x11.Windows()
+func (v *viewer) regionToSource(sel desk.Rect) (image.Rectangle, error) {
+	ws, err := desk.Windows()
 	if err != nil {
 		return image.Rectangle{}, err
 	}
-	var win *x11.Rect
+	var win *desk.Rect
 	for _, w := range ws {
 		if w.Title == mpv.Title {
 			r := w.Rect

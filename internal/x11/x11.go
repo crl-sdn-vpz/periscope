@@ -92,6 +92,9 @@ func parseWmctrl(out string) []Window {
 type Info struct {
 	Class string   // WM_CLASS value, e.g. `"kitty", "kitty"`
 	Types []string // _NET_WM_WINDOW_TYPE without the prefix, e.g. NORMAL, DOCK, DESKTOP
+	// Locked says why the desktop won't let another app fade this window ("" = it will). Windows
+	// only: an app running as administrator, or a Store app.
+	Locked string
 }
 
 // Background reports whether the window is part of the desktop itself (wallpaper/icons, panels, docks).
