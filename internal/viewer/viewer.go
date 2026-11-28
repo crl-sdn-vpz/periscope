@@ -25,6 +25,7 @@ import (
 	"github.com/crl-sdn-vpz/periscope/internal/srt"
 	"github.com/crl-sdn-vpz/periscope/internal/supervise"
 	"github.com/crl-sdn-vpz/periscope/internal/x11"
+	"image"
 )
 
 // SocketName is the viewer's control socket inside the state dir.
@@ -39,15 +40,16 @@ type viewer struct {
 
 	include, exclude *regexp.Regexp
 
-	mu       sync.Mutex // guards the fields below and serializes window changes
-	mode     string
-	screen   int     // feed monitor, as numbered by `periscope screens`
-	opacity  float64 // overlay opacity for windows on the feed's monitor (1 = not faded)
-	peekFrom float64 // opacity to restore when peek ends; negative when not peeking
-	faded    map[uint32]float64
-	infos    map[uint32]x11.Info
-	mpvID    uint32
-	cancel   context.CancelFunc
+	mu        sync.Mutex // guards the fields below and serializes window changes
+	mode      string
+	pipCorner string  // where picture-in-picture sits; `mode pip` again moves it
+	screen    int     // feed monitor, as numbered by `periscope screens`
+	opacity   float64 // overlay opacity for windows on the feed's monitor (1 = not faded)
+	peekFrom  float64 // opacity to restore when peek ends; negative when not peeking
+	faded     map[uint32]float64
+	infos     map[uint32]x11.Info
+	mpvID     uint32
+	cancel    context.CancelFunc
 
 	monMu    sync.Mutex // the monitor layout, cached: xrandr is a process per call
 	monitors []x11.Monitor
@@ -82,20 +84,21 @@ func Run(ctx context.Context, c config.Config, stateDir, mode string) error {
 	defer cancel()
 	secrets := redact.New(c.Passphrase, srt.Escape(c.Passphrase))
 	v := &viewer{
-		cfg:      c.View,
-		port:     c.Port,
-		mpv:      &mpv.Client{Socket: filepath.Join(stateDir, "mpv.sock")},
-		log:      log.New(secrets.Writer(lf), "", log.LstdFlags), // it quotes mpv's output
-		x11err:   x11.Available(),
-		include:  regexp.MustCompile(c.View.OverlayInclude), // validated by ValidateView
-		exclude:  regexp.MustCompile(c.View.OverlayExclude),
-		mode:     mode,
-		screen:   c.View.Screen,
-		opacity:  1,
-		faded:    map[uint32]float64{},
-		infos:    map[uint32]x11.Info{},
-		peekFrom: -1,
-		cancel:   cancel,
+		cfg:       c.View,
+		port:      c.Port,
+		mpv:       &mpv.Client{Socket: filepath.Join(stateDir, "mpv.sock")},
+		log:       log.New(secrets.Writer(lf), "", log.LstdFlags), // it quotes mpv's output
+		x11err:    x11.Available(),
+		include:   regexp.MustCompile(c.View.OverlayInclude), // validated by ValidateView
+		exclude:   regexp.MustCompile(c.View.OverlayExclude),
+		mode:      mode,
+		screen:    c.View.Screen,
+		pipCorner: c.View.PipCorner,
+		opacity:   1,
+		faded:     map[uint32]float64{},
+		infos:     map[uint32]x11.Info{},
+		peekFrom:  -1,
+		cancel:    cancel,
 	}
 	if v.x11err != nil {
 		v.log.Printf("window control off: %v", v.x11err)
@@ -121,15 +124,26 @@ func Run(ctx context.Context, c config.Config, stateDir, mode string) error {
 	supErr := make(chan error, 1)
 	go func() {
 		supErr <- supervise.Run(ctx, supervise.Options{
-			Name:       "mpv",
-			Command:    func(ctx context.Context) *exec.Cmd { return exec.CommandContext(ctx, c.View.Mpv, args...) },
+			Name: "mpv",
+			Command: func(ctx context.Context) *exec.Cmd {
+				cmd := exec.CommandContext(ctx, c.View.Mpv, args...)
+				if v.x11err == nil {
+					// Window control is X11: mpv's window must be an X11 one. With both displays around
+					// (WSLg, nested sessions) mpv would pick Wayland and escape our control. Unsetting
+					// isn't enough (libwayland then tries "wayland-0"): a name that doesn't exist makes
+					// mpv's Wayland attempt fail, and it falls back to its own choice of X11 output.
+					cmd.Env = append(withoutEnv(os.Environ(), "WAYLAND_DISPLAY"), "WAYLAND_DISPLAY="+noWayland)
+				}
+				return cmd
+			},
 			Stderr:     secrets.Writer(mpvLog),
 			Log:        v.log,
 			MinBackoff: time.Second, MaxBackoff: time.Second,
 		})
 		cancel()
 	}()
-	if err := waitForSocket(ctx, v.mpv.Socket, 10*time.Second); err != nil {
+	// 30 s: mpv's first start after installing packages can rebuild its font cache.
+	if err := waitForSocket(ctx, v.mpv.Socket, 30*time.Second); err != nil {
 		cancel()
 		if serr := <-supErr; serr != nil {
 			return fmt.Errorf("start mpv: %w", serr)
@@ -188,6 +202,20 @@ func Run(ctx context.Context, c config.Config, stateDir, mode string) error {
 	return nil
 }
 
+// noWayland is a Wayland display name that never exists (see where mpv is started).
+const noWayland = "periscope-x11-only"
+
+// withoutEnv returns env minus the variable name.
+func withoutEnv(env []string, name string) []string {
+	out := env[:0:0]
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, name+"=") {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
 func waitForSocket(ctx context.Context, path string, limit time.Duration) error {
 	deadline := time.Now().Add(limit)
 	for time.Now().Before(deadline) {
@@ -230,8 +258,8 @@ func (v *viewer) handle(_ context.Context, r control.Request) (string, error) {
 		return v.setScreen(arg)
 	case "opacity":
 		return v.setOpacityCmd(arg)
-	case "shot":
-		return v.shot()
+	case "shot": // optional arg: a screen rectangle "x,y,w,h" to crop to (region screenshot)
+		return v.shot(arg)
 	case "stop":
 		// Restore the windows before answering, so `periscope stop` returns with everything solid.
 		msg := "viewer stopped"
@@ -291,8 +319,18 @@ func (v *viewer) status() string {
 
 // ---- screenshots ------------------------------------------------------------------
 
-// shot saves the current decoded frame at source resolution and returns its path.
-func (v *viewer) shot() (string, error) {
+// shot saves the current decoded frame at source resolution and returns its path. With region (a
+// rectangle on screen, "x,y,w,h"), it keeps only the part of the frame shown under that rectangle.
+func (v *viewer) shot(region string) (string, error) {
+	var sel x11.Rect
+	if region != "" {
+		if _, err := fmt.Sscanf(region, "%d,%d,%d,%d", &sel.X, &sel.Y, &sel.W, &sel.H); err != nil || sel.W <= 0 || sel.H <= 0 {
+			return "", fmt.Errorf("region %q must be x,y,w,h", region)
+		}
+		if v.x11err != nil {
+			return "", fmt.Errorf("region screenshots need X11 for now: %w", v.x11err)
+		}
+	}
 	var w int
 	if err := v.mpv.Get("width", &w); err != nil {
 		return "", errors.New("no video from the sender yet")
@@ -301,12 +339,24 @@ func (v *viewer) shot() (string, error) {
 		return "", fmt.Errorf("create shot dir: %w", err)
 	}
 	path := filepath.Join(v.cfg.ShotDir, "periscope-"+time.Now().Format("20060102-150405.000")+".png")
+	var crop image.Rectangle
+	if region != "" { // map the selection now, while the window shows the frame being captured
+		var err error
+		if crop, err = v.regionToSource(sel); err != nil {
+			return "", err
+		}
+	}
 	if _, err := v.mpv.Command("screenshot-to-file", path, "video"); err != nil {
 		return "", fmt.Errorf("screenshot: %w", err)
 	}
 	for i := 0; i < 40; i++ {
 		if st, err := os.Stat(path); err == nil && st.Size() > 0 {
 			_ = os.Chmod(path, 0o600) // a picture of someone's screen: for this user only
+			if region != "" {
+				if err := cropPNG(path, crop); err != nil {
+					return "", err
+				}
+			}
 			latest := filepath.Join(v.cfg.ShotDir, "latest.png")
 			_ = os.Remove(latest)
 			if err := os.Symlink(path, latest); err != nil {

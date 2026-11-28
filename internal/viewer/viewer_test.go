@@ -11,3 +11,10 @@ func TestNextStep(t *testing.T) {
 		}
 	}
 }
+
+func TestWithoutEnv(t *testing.T) {
+	got := withoutEnv([]string{"DISPLAY=:0", "WAYLAND_DISPLAY=wayland-0", "WAYLAND_DISPLAY_X=keep"}, "WAYLAND_DISPLAY")
+	if len(got) != 2 || got[0] != "DISPLAY=:0" || got[1] != "WAYLAND_DISPLAY_X=keep" {
+		t.Fatalf("got %v", got)
+	}
+}
