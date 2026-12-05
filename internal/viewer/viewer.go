@@ -110,6 +110,8 @@ func Run(ctx context.Context, c config.Config, stateDir, mode string) error {
 	}
 	if v.deskErr != nil {
 		v.log.Printf("window control off: %v", v.deskErr)
+	} else {
+		v.log.Printf("window control: %s", desk.Backend())
 	}
 
 	inputConf := filepath.Join(stateDir, "input.conf")
@@ -129,13 +131,18 @@ func Run(ctx context.Context, c config.Config, stateDir, mode string) error {
 	defer mpvLog.Close()
 	url := srt.Base("listener", "0.0.0.0", c.Port, c.LatencyMs)
 	args := mpv.Args(url, v.mpv.Socket, inputConf, secretConf, c.View.Screen)
+	if v.deskErr == nil && desk.Backend() == "gnome" {
+		// A Wayland client picks its own size when the compositor proposes one; with this on, mpv
+		// shrinks a split or pip window to the video's aspect. The video stays letterboxed inside.
+		args = append(args, "--keepaspect-window=no")
+	}
 	supErr := make(chan error, 1)
 	go func() {
 		supErr <- supervise.Run(ctx, supervise.Options{
 			Name: "mpv",
 			Command: func(ctx context.Context) *exec.Cmd {
 				cmd := exec.CommandContext(ctx, mpvPath, args...)
-				if v.deskErr == nil && runtime.GOOS != "windows" {
+				if v.deskErr == nil && desk.Backend() == "x11" {
 					// Window control is X11: mpv's window must be an X11 one. With both displays around
 					// (WSLg, nested sessions) mpv would pick Wayland and escape our control. Unsetting
 					// isn't enough (libwayland then tries "wayland-0"): a name that doesn't exist makes

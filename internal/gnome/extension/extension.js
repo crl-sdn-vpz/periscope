@@ -247,6 +247,7 @@ class Service {
     // Wayland has no "keep below" state, but the desktop layer is below every normal window, focused
     // or fullscreen. The real type comes back with _unbelow (or when the extension is disabled).
     _makeBelow(w) {
+        w.unmake_above(); // "above" (from pip or full) would beat the desktop layer
         if (!this._below.has(w)) {
             const type = w.get_window_type();
             const unmanaged = w.connect('unmanaged', () => this._below.delete(w));

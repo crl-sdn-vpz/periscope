@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/crl-sdn-vpz/periscope/internal/gnome"
 	"github.com/crl-sdn-vpz/periscope/internal/paths"
 )
 
@@ -25,6 +26,13 @@ func uninstallPlan(keepConfig bool) ([]removal, []string, error) {
 	plan := []removal{{"stop the viewer and the sender (windows back to solid)", stopRoles}}
 	if _, err := exec.LookPath("gsettings"); err == nil {
 		plan = append(plan, removal{"periscope's GNOME hotkeys", removeGnomeBindings})
+	}
+	if dir, err := gnome.Dir(); err == nil && exists(dir) {
+		// After stopRoles: the stop restores faded windows through the extension.
+		plan = append(plan, removal{"periscope's GNOME Shell extension (" + dir + ")", func() error {
+			_, err := gnome.Remove()
+			return err
+		}})
 	}
 	var files []string
 	for _, f := range []string{

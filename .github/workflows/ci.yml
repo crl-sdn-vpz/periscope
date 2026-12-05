@@ -28,6 +28,22 @@ jobs:
       - run: just e2e
       - run: just dist
 
+  # Window control on GNOME Wayland: the Shell extension in a headless GNOME Shell (GNOME 46 on this
+  # runner; the developer machine covers the newest GNOME). Its own job: gnome-shell is a big install.
+  gnome-wayland:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install GNOME Shell and e2e dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gnome-shell mutter dbus-daemon jq zenity mpv ffmpeg
+      - run: gnome-shell --version
+      - run: tests/e2e-gnome-wayland.sh
+
   windows:
     runs-on: windows-latest
     steps:

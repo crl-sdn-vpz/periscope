@@ -57,7 +57,7 @@ geo_of() { win "$1" '"\(.x),\(.y),\(.w),\(.h)"'; }
 receiving() { view status | grep -q "receiving"; }
 export OBJ IFACE
 export -f ext windows win opacity_of geo_of  # for the `bash -c` checks below
-MPV_RE='^mpv .*srt://0[.]0[.]0[.]0:9139[?]'  # this test's port: not a real viewer running here
+MPV_RE='^[^ ]*mpv .*srt://0[.]0[.]0[.]0:9139[?]'   # resolved path; this test's port, not a real viewer here
 FF_RE='^[^ ]*ffmpeg .*service_name=periscope'
 export MPV_RE FF_RE
 
@@ -97,14 +97,16 @@ check "sender detaches"                 send send --detach
 wait_for 15 receiving && ok "receiving the stream" || fail "not receiving: $(view status | sed -n 3p)"
 shot=$(view shot --no-clip 2>/dev/null)
 check "screenshot written"              test -s "$shot"
+check "found the test's mpv"            pgrep -f "$MPV_RE"
+check "mpv is a native Wayland client"  bash -c "! grep -q WAYLAND_DISPLAY=periscope-x11-only /proc/\$(pgrep -f \"\$MPV_RE\" | head -n1)/environ"
 
 echo "== overlay (feed on monitor 0)"
 GDK_BACKEND=wayland zenity --info --title=app1 --text=app1 >/dev/null 2>&1 &
 GDK_BACKEND=wayland zenity --info --title=right1 --text=right1 >/dev/null 2>&1 &
 wait_for 10 bash -c "[[ \$(win right1 .id) != null && \$(win app1 .id) != null ]]" || fail "test windows did not map"
-# Put right1 on monitor 1 (the extension's split placement doubles as a move). A window that has
-# just mapped may still get its initial placement afterwards, so retry until it is there.
-wait_for 5 bash -c 'ext Place tsiiiii "$(win right1 .id)" split 1 2000 100 300 200; sleep 0.3; [[ $(win right1 .monitor) == 1 ]]' \
+# Put right1 on monitor 1 through the extension. A window that has just mapped may still get its
+# initial placement afterwards, so retry until it is there.
+wait_for 5 bash -c 'ext MoveResize uiiii "$(win right1 .id)" 2000 100 300 200; sleep 0.3; [[ $(win right1 .monitor) == 1 ]]' \
     || fail "right1 did not move to monitor 1: $(geo_of right1)"
 view mode overlay >/dev/null; sleep 1
 wait_for 5 bash -c "[[ \$(opacity_of app1) == 80 ]]" && ok "window on the feed at 0.80" || fail "app1 opacity $(opacity_of app1)"
@@ -116,12 +118,12 @@ wait_for 5 bash -c "[[ \$(opacity_of app1) == 80 ]]" && ok "window on the feed a
 [[ "$(view peek)" == "peek off: opacity 0.80, 1 window(s) at 0.80" ]] && ok "peek restores" || fail "peek restore"
 GDK_BACKEND=wayland zenity --info --title=app2 --text=app2 >/dev/null 2>&1 &
 wait_for 5 bash -c "[[ \$(opacity_of app2) == 80 ]]" && ok "new window auto-faded" || fail "app2 opacity $(opacity_of app2)"
-ext SetOpacity td "$(win app2 .id)" 1 >/dev/null  # what GNOME's own animations do to a window
+ext SetOpacity ud "$(win app2 .id)" 1 >/dev/null  # what GNOME's own animations do to a window
 wait_for 3 bash -c "[[ \$(opacity_of app2) == 80 ]]" && ok "opacity reset by the shell is re-applied" || fail "app2 stays $(opacity_of app2)"
 report=$(view windows)
 grep -q 'faded to 0.80' <<<"$report" && grep -q 'solid: centered on another monitor' <<<"$report" \
     && ok "windows explains each window" || fail "windows report:"$'\n'"$report"
-ext Place tsiiiii "$(win app2 .id)" split 1 2100 300 300 200 >/dev/null
+ext MoveResize uiiii "$(win app2 .id)" 2100 300 300 200 >/dev/null
 wait_for 3 bash -c "[[ \$(opacity_of app2) == 100 ]]" && ok "window moved off the feed un-fades" || fail "moved app2 $(opacity_of app2)"
 
 echo "== monitors"
@@ -144,7 +146,16 @@ wait_for 3 bash -c "[[ \$(win PERISCOPE-VIEW .x) == 768 ]]" && ok "split-right (
 view mode full >/dev/null
 wait_for 3 bash -c "[[ \$(geo_of PERISCOPE-VIEW) == 0,0,1920,1080 && \$(win PERISCOPE-VIEW .layer) -gt 2 ]]" \
     && ok "full: fullscreen and above" || fail "full: $(geo_of PERISCOPE-VIEW) layer $(win PERISCOPE-VIEW .layer)"
+view mode pip >/dev/null
+# 25% of 1920 wide, bottom-right, 32 px off the edges, above other windows.
+wait_for 4 bash -c "[[ \$(win PERISCOPE-VIEW .w) == 480 && \$(win PERISCOPE-VIEW '.x + .w') == 1888 && \$(win PERISCOPE-VIEW .layer) -gt 2 ]]" \
+    && ok "pip: small, bottom-right, above ($(geo_of PERISCOPE-VIEW))" || fail "pip: $(geo_of PERISCOPE-VIEW) layer $(win PERISCOPE-VIEW .layer)"
 view mode overlay >/dev/null
+wait_for 4 bash -c "[[ \$(geo_of PERISCOPE-VIEW) == 0,0,1920,1080 && \$(win PERISCOPE-VIEW .layer) == 0 ]]" \
+    && ok "back to overlay: fullscreen, below" || fail "overlay again: $(geo_of PERISCOPE-VIEW) layer $(win PERISCOPE-VIEW .layer)"
+GDK_BACKEND=wayland zenity --info --title=raised --text=raised >/dev/null 2>&1 &
+wait_for 5 bash -c "[[ \$(win raised .id) != null ]]"
+check "focusing the feed keeps it below" bash -c "[[ \$(win PERISCOPE-VIEW .layer) == 0 ]]"
 
 echo "== stop"
 wait_for 3 bash -c "[[ \$(opacity_of app1) == 80 ]]"
@@ -162,7 +173,7 @@ check "stop cleans up without a viewer" bash -c "PERISCOPE_CONFIG='$VIEW_CFG' '$
 [[ "$(opacity_of app1)" == 100 ]] && ok "opacity restored after a crash" || fail "still $(opacity_of app1)"
 
 echo "== extension disable restores what it touched"
-ext SetOpacity td "$(win app1 .id)" 0.5 >/dev/null
+ext SetOpacity ud "$(win app1 .id)" 0.5 >/dev/null
 gnome-extensions disable periscope@crl-sdn-vpz.github.com
 wait_for 3 bash -c "! ext Version" && ok "interface gone" || fail "interface still exported"
 [[ "$(opacity_of app1 2>/dev/null)" != 50 ]] || fail "disable left a window faded"

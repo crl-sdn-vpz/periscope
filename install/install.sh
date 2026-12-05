@@ -170,6 +170,12 @@ else
     hotkeys="Super+Shift+B starts/stops sending" bind=(--send)
 fi
 # stdin is this script when piped from curl, so the question goes to the terminal.
+# GNOME on Wayland (the only GNOME session since GNOME 49 / Ubuntu 25.10): only the compositor may
+# place or fade windows, so the viewer uses a small GNOME Shell extension that periscope installs.
+if [[ $role == view && "${XDG_CURRENT_DESKTOP:-}" == *GNOME* && ( "${XDG_SESSION_TYPE:-}" == wayland || -n "${WAYLAND_DISPLAY:-}" ) ]]; then
+    step "Installing periscope's GNOME Shell extension (window placement and fading on Wayland)"
+    "$p" extension install || warn "Extension not installed; window control stays off (retry: periscope extension install)"
+fi
 if [[ "${XDG_CURRENT_DESKTOP:-}" == *GNOME* ]] && { : </dev/tty; } 2>/dev/null; then
     read -r -p "Register GNOME hotkeys ($hotkeys)? [Y/n] " a </dev/tty
     [[ ${a:-y} =~ ^[Yy]$ ]] && "$p" bind-gnome "${bind[@]}"

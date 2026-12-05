@@ -85,6 +85,9 @@ func init() {
 // Available reports why window control can't work, or nil if it can (always, on a desktop session).
 func Available() error { return nil }
 
+// Backend names what controls windows: user32 here.
+func Backend() string { return "windows" }
+
 // ---- monitors ---------------------------------------------------------------------
 
 type monitorInfoEx struct {
