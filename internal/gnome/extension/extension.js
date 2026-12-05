@@ -107,9 +107,11 @@ class Service {
         const all = global.display.list_all_windows();
         const stack = global.display.sort_windows_by_stacking(all);
         for (const w of all) {
-            if (w.is_override_redirect())
-                continue;
             const r = w.get_frame_rect();
+            // Not a window anyone sees: override-redirect popups, and size-less surfaces (on GNOME 46
+            // mpv owns a 0x0 one besides its video window).
+            if (w.is_override_redirect() || r.width === 0 || r.height === 0)
+                continue;
             const actor = w.get_compositor_private();
             const cls = w.get_wm_class() ?? w.get_sandboxed_app_id() ?? '';
             const inst = w.get_wm_class_instance() ?? cls;
