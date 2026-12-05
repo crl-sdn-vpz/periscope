@@ -21,7 +21,7 @@ import (
 // The extension's identity and interface; extension/extension.js must agree.
 const (
 	UUID  = "periscope@crl-sdn-vpz.github.com"
-	API   = 1 // the interface version this periscope speaks
+	API   = 2 // the interface version this periscope speaks (1 was a pre-release Place-based one)
 	dest  = "org.gnome.Shell"
 	path  = "/com/github/crl_sdn_vpz/Periscope"
 	iface = "com.github.crl_sdn_vpz.Periscope"

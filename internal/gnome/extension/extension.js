@@ -9,7 +9,7 @@ import Meta from 'gi://Meta';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const PATH = '/com/github/crl_sdn_vpz/Periscope';
-const API = 1; // bump on incompatible changes; internal/gnome checks it
+const API = 2; // bump on incompatible changes; internal/gnome checks it (1: a pre-release Place() interface)
 
 const IFACE = `<node>
   <interface name="com.github.crl_sdn_vpz.Periscope">
