@@ -79,6 +79,8 @@ func TestCaptureAndScale(t *testing.T) {
 		t.Error("auto capture on darwin should be refused until milestone 3")
 	}
 	t.Setenv("DISPLAY", ":7")
+	t.Setenv("XDG_SESSION_TYPE", "x11") // not the developer's own session (often Wayland)
+	t.Setenv("WAYLAND_DISPLAY", "")
 	got, _ = Build(cfg(), "linux", nil)
 	if s := strings.Join(got, " "); !strings.Contains(s, "-f x11grab -framerate 30 -draw_mouse 1 -i :7") {
 		t.Errorf("linux auto capture: %s", s)

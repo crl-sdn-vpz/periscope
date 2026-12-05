@@ -56,7 +56,7 @@ wait_for() {  # wait_for <seconds> <command...>: retry until the command succeed
 }
 receiving() { view status | grep -q "receiving $1"; }
 # Anchored on the binary so the patterns can't match a shell whose command line quotes them.
-MPV_RE='^[^ ]*mpv .*srt://'   # mpv runs by its resolved path
+MPV_RE='^[^ ]*mpv .*srt://0[.]0[.]0[.]0:9138[?]'   # resolved path; this test's port, not a real viewer here
 FF_RE='^[^ ]*ffmpeg .*service_name=periscope'
 export MPV_RE FF_RE
 
