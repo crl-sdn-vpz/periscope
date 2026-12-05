@@ -2,7 +2,8 @@
 
 Screen streaming from a Windows host to a Linux viewer. The viewer adds layout modes,
 overlay opacity control for local windows, and full-resolution frame capture to the clipboard.
-Status: v0.3 Go binary (`periscope`) hardware-tested Windows 11 → Ubuntu/GNOME (X11, two monitors); the
+Status: GNOME Wayland viewer window control e2e-tested on GNOME 50 headless and used on hardware;
+v0.3 Go binary (`periscope`) hardware-tested Windows 11 → Ubuntu/GNOME (X11, two monitors); the
 Windows viewer (v0.4, tests/windows-viewer.ps1 on the CI runner) awaits a hardware test;
 the v0.2 scripts below are legacy (docs/v0.2-scripts.md). README.md is for end users; contributor
 docs live in docs/ (hardware-test.md, adr/). Releases: add a CHANGELOG.md section, tag vX.Y.Z on main,
@@ -75,7 +76,8 @@ internal/sender|viewer  role daemons: supervise ffmpeg/mpv, serve the control so
 internal/control        one JSON request/response per connection over AF_UNIX (also on Windows 10+)
 internal/supervise      restart with backoff; proc ties children to us (Pdeathsig / kill-on-close job object)
 internal/mpv | x11      mpv args + JSON IPC client (request_id) | wmctrl/xprop/xrandr/xdotool wrappers
-internal/desk           the window-system seam the viewer uses: desk_unix → x11; desk_windows → user32 (EnumWindows,
+internal/desk           the window-system seam the viewer uses: desk_unix → x11, or gnome on GNOME Wayland (picked
+                        once per process, desk.Backend()); desk_windows → user32 (EnumWindows,
                         EnumDisplayMonitors sorted by DISPLAYn, opacity = WS_EX_LAYERED + a "periscope.faded" window
                         prop holding what to restore, so `stop` works after a crash; "below" = WS_EX_NOACTIVATE + z-order
                         just above Progman/WorkerW, re-asserted by reconcile via KeepBelow; Locked = elevated/Store apps).
@@ -83,7 +85,17 @@ internal/desk           the window-system seam the viewer uses: desk_unix → x1
                         mpv IPC on Windows: random named pipe (mpv.IPCPath/Dial, overlapped handle so deadlines work)
 viewer/geometry.go      pure geometry: pipRect (corner, size, video aspect), sourceRegion (screen rect → source
                         pixels via mpv osd-dimensions bars); region.go crops the PNG (stdlib image/png)
-                        mpv runs with WAYLAND_DISPLAY=<nonexistent> in X11 mode (WSLg has both displays)
+                        mpv runs with WAYLAND_DISPLAY=<nonexistent> in X11 mode (WSLg has both displays);
+                        in gnome mode it stays a Wayland client, with --keepaspect-window=no (else it shrinks split/pip)
+internal/gnome          GNOME Wayland backend (ADR 0002): periscope's Shell extension (extension/, embedded, GNOME
+                        45-50) exports com.github.crl_sdn_vpz.Periscope on gnome-shell's connection with the desk
+                        primitives (Windows/Monitors JSON, SetOpacity, SetState, MoveResize, WindowsChanged); Go
+                        calls it with `busctl --user --json`, watches it with `gdbus monitor`. Ids = mutter id mod 2^32.
+                        "below" = set_type(DESKTOP) (Wayland has no below state; also clears "above"); MoveResize
+                        fits the work area and re-places on size-changed (unfullscreen is async). desk_unix caches
+                        the last window list for WindowInfo/HasOpacity/KeepBelow (no extra call per second).
+                        `periscope extension install|remove|status`; new extension code loads only at next login.
+                        Bump API in extension.js and gnome.go together on interface changes.
 internal/menu           raw-terminal menu (x/term), pure key decoder; actions run in a goroutine so quit keys work
 internal/clipboard      xclip/wl-copy with no pipes attached: they fork a server that would block Wait
 install/install.sh|ps1  release-based installers (SHA256SUMS checked; PERISCOPE_DOWNLOAD_BASE for tests);
@@ -91,6 +103,9 @@ install/install.sh|ps1  release-based installers (SHA256SUMS checked; PERISCOPE_
                         conhost --headless, no hotkey (Ctrl+Alt+Shift+P = Kaspersky keyboard). Linux view: app-grid
                         launchers. Restoring opacity sets 0xffffffff then removes it (mutter ignores bare deletes)
 tests/e2e-go-xvfb.sh    Go e2e: real `periscope send` (capture=test) → `periscope view`
+tests/e2e-gnome-wayland.sh  same on headless GNOME Shell (private dbus-run-session, keyfile gsettings, two
+                        --virtual-monitor): extension install → login → every mode checked via the extension.
+                        Unmount run/doc and run/gvfs (FUSE) if you start such shells by hand.
 scripts/test-pair.sh    `just test-pair`: hardware test of a checkout (serves dist/ on the LAN, prints the Windows line)
 cmd/periscope/uninstall*.go  `periscope uninstall [--yes] [--keep-config]`: shows the plan, asks, removes. Windows
                         deletes %LOCALAPPDATA%\periscope after exit (running exe) via a hidden cmd.exe; keeps
@@ -128,8 +143,9 @@ Keep `CGO_ENABLED=0` cross-compiles working (`just dist`).
 
 ## Testing
 ```bash
-just check                 # = lint (gofmt, go vet x3 OS, shellcheck) + go test + e2e (both suites)
+just check                 # = lint (gofmt, go vet x3 OS, shellcheck) + go test + e2e (X11 + GNOME Wayland suites)
                            # e2e deps: xvfb openbox mpv ffmpeg socat wmctrl xdotool x11-utils x11-apps xfonts-base
+                           #           gnome-shell jq zenity (the GNOME suite skips without gnome-shell)
 ```
 CI covers Windows: PS 5.1 parse check of every .ps1, install/install.ps1 end to end, and the Go sender
 streaming into an ffmpeg SRT listener. The v0.2 PowerShell sender itself still has no automated run. Verify them by hand with the foreground run
@@ -138,9 +154,10 @@ Linux, replace `ddagrab` with `testsrc2` and run the same filter/encoder chain.
 
 ## Platform notes
 - X11: full feature set.
-- Wayland: streaming and capture work. Per-window opacity and placement don't work, because
-  external clients can't set them. Possible paths: a KWin script via D-Bus (KDE) or a small
-  GNOME Shell extension exposing a D-Bus method that `d1` calls.
+- X11 is gone from GNOME 49+ / Ubuntu 25.10+ (the developer machine is Ubuntu 26.04, GNOME 50, Wayland).
+- GNOME Wayland: full viewer feature set through internal/gnome (monitor indices are mutter's,
+  coordinates logical pixels) except interactive region selection (slop is X11). Sending: refused.
+- Other Wayland desktops: streaming and capture only. Next path: a KWin script (KDE) behind desk.
 
 ## Backlog
 - `d1 shot --region`: select a rectangle on screen, map it to video coordinates (account for
@@ -148,4 +165,4 @@ Linux, replace `ddagrab` with `testsrc2` and run the same filter/encoder chain.
 - Lossless snapshot channel: on-demand PNG from the sender, instead of a decoded video frame.
 - Capture-card input source (`/dev/video0` via v4l2) as an alternative to SRT.
 - Multiple sources on separate ports, `d1 view --source <name>`.
-- Wayland opacity/placement (see Platform notes).
+- Wayland window control beyond GNOME; region selection on Wayland (see Platform notes).

@@ -72,7 +72,8 @@ drives [ffmpeg](https://ffmpeg.org) and mpv.
 |---|---|---|
 | **Windows 10 21H2+ / 11** | ✅ | ✅ all features (Store and administrator apps aren't faded) |
 | **Linux, X11 session** | ✅ | ✅ all features |
-| **Linux, Wayland session** | planned | ✅ streaming and screenshots; overlay opacity and window placement need X11 |
+| **Linux, GNOME on Wayland** (Ubuntu 25.10+, Fedora…) | planned | ✅ all features but region selection, through a small GNOME Shell extension ([Wayland](#wayland)) |
+| **Linux, other Wayland desktops** (KDE, Sway…) | planned | ✅ streaming and screenshots; overlay opacity and window placement not yet |
 | **macOS** | planned | planned |
 
 ## Install
@@ -97,8 +98,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([scriptblock]::Create
 On Linux this installs `periscope` to `~/.local/bin`, plus mpv, the X11 helpers, slop (to select a region) and
 tesseract (to read text) from your package manager
 (it asks for `sudo`). It also creates a config with a random passphrase, opens the UDP port if `ufw`
-or `firewalld` is active, adds app launchers, offers GNOME hotkeys and starts the viewer. Last, it
-prints the command for the other computer. On Windows it installs periscope and mpv (through winget),
+or `firewalld` is active, adds app launchers, offers GNOME hotkeys and starts the viewer. On GNOME
+under Wayland it also installs periscope's GNOME Shell extension; **log out and back in once** after
+the first install so GNOME loads it ([Wayland](#wayland)). Last, it prints the command for the
+other computer. On Windows it installs periscope and mpv (through winget),
 asks **once** for administrator rights to add a Windows Firewall rule (for mpv, the periscope port,
 your local network only; add `-NoFirewall` to skip it), adds a **Periscope** folder to the Start menu
 and starts the viewer, then prints the same command:
@@ -126,7 +129,7 @@ periscope and keeps your settings.
 You need Go 1.26+ (the `go` command fetches the exact version from `go.mod`) and
 [just](https://github.com/casey/just): `just build` gives you `bin/periscope`.
 At runtime the viewer needs `mpv` (with SRT support), `wmctrl`, `xdotool`, `xprop` and `xrandr`, plus
-`xclip` or `wl-clipboard`. The sender needs `ffmpeg` (with libsrt). Then run `periscope config init`
+`xclip` or `wl-clipboard`; on GNOME Wayland, `periscope extension install` instead of the X11 tools. The sender needs `ffmpeg` (with libsrt). Then run `periscope config init`
 on the viewer, and `periscope config init --target-host <viewer-ip> --passphrase <same passphrase>`
 on the sender.
 </details>
@@ -148,6 +151,29 @@ Four layouts:
 
 There is also **full screen**, with the feed on top of everything. With several monitors, pick the
 monitor the feed uses: `periscope screens` lists them and `periscope screen next` moves the feed.
+
+#### Wayland
+
+On Wayland, programs can't move or fade each other's windows; only the compositor can. On
+**GNOME** (the only session Ubuntu 25.10+ and GNOME 49+ offer), periscope ships a small GNOME Shell
+extension that does it on the viewer's request, so overlay, peek, split, full screen,
+picture-in-picture and monitor moves work as on X11:
+
+```bash
+periscope extension install   # the installer does this for you on GNOME Wayland
+# then log out and back in once: GNOME Shell loads new extensions at login
+periscope extension status    # installed / enabled / running
+```
+
+The extension is built into the `periscope` binary and goes into
+`~/.local/share/gnome-shell/extensions/`. It does nothing on its own; see
+[SECURITY.md](SECURITY.md) for what its D-Bus interface allows. `periscope extension remove` (or
+`periscope uninstall`) takes it away. After a periscope update that changes the extension, log out
+and back in once more; `periscope status` tells you when.
+
+On other Wayland desktops (KDE Plasma, Sway, …) the viewer streams and captures, and leaves window
+placement to you; `periscope status` says why window control is off. Selecting a region
+(`shot --region`) still needs X11 everywhere; `--region=WxH+X+Y` works.
 
 #### Shortcuts and commands
 
@@ -295,7 +321,7 @@ local users in the process list) and how to report a vulnerability are in [SECUR
 | Windows stay translucent | `periscope stop` makes them solid again, even after a crash. |
 | Windows: the viewer stays on `waiting for the sender` | Check the rule in Windows Defender Firewall → Advanced → Inbound rules → *Periscope viewer* (re-running the installer recreates it). |
 | Windows: one window doesn't fade | `periscope windows` says why: apps running as administrator and Store apps can't be faded by another app. |
-| Overlay and split do nothing | You're on Wayland: log into the "on Xorg" session for those. |
+| Overlay and split do nothing, status says `window control off` | The message says what's missing. On GNOME Wayland: `periscope extension install`, log out and back in, then `periscope stop` and `periscope view`. `periscope extension status` shows each step. On other Wayland desktops window control isn't supported yet. |
 | `ddagrab` errors on Windows | Update ffmpeg (`winget upgrade Gyan.FFmpeg`) or `periscope config set send.capture gdigrab`. |
 | Windows Defender or SmartScreen warns about `periscope.exe` | Releases aren't code-signed yet. Check the download against `SHA256SUMS` (the installer does), or build it yourself. |
 
@@ -354,7 +380,8 @@ Windows, as administrator: `Remove-NetFirewallRule -DisplayName 'Periscope viewe
   authenticated channel, and lossless snapshots on demand.
 - **Device 1 controls Device N:** customizable shortcuts (keys or mouse buttons) that act on the
   other computer, LAN discovery, then a remote-input mode and clipboard text sync.
-- **More platforms:** macOS, full Wayland support. Several senders and viewers, audio.
+- **More platforms:** macOS, sending from Wayland, window control on KDE Plasma and other Wayland
+  desktops. Several senders and viewers, audio.
 
 The plan and its progress: [docs/roadmap.md](docs/roadmap.md). The design is in
 [docs/adr/0001](docs/adr/0001-go-cross-platform-core.md).
@@ -368,8 +395,9 @@ just dist       # release binaries, icons and SHA256SUMS in dist/
 ```
 
 The end-to-end tests stream between a real `periscope send` and `periscope view` on a virtual
-display (they need `xvfb openbox mpv ffmpeg wmctrl xdotool x11-utils x11-apps xfonts-base xclip`).
-CI runs them on Ubuntu, and runs the Windows installer and sender on a Windows runner.
+display (they need `xvfb openbox mpv ffmpeg wmctrl xdotool x11-utils x11-apps xfonts-base xclip`),
+and in a headless GNOME Shell on Wayland with the extension loaded (`gnome-shell jq zenity`; skipped
+without gnome-shell). CI runs them on Ubuntu, and runs the Windows installer and sender on a Windows runner.
 [docs/hardware-test.md](docs/hardware-test.md) covers testing a change on two real computers
 before a release. `just icons` and `just screenshots` regenerate the icon files and the images in
 this README. Contributor and agent notes are in [CLAUDE.md](CLAUDE.md).
