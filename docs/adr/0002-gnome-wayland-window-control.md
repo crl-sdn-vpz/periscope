@@ -24,8 +24,10 @@ Decision:
   signal. No eval, no input, no capture. Disabling it restores every window it touched.
 - `desk_unix.go` picks X11 or GNOME once per process (`desk.Backend()`), so the viewer's layout code
   stays one path for X11, GNOME and Windows. Window ids are mutter's 64-bit ids cut to 32 bits.
-- Wayland has no "below" state: the extension moves the overlay feed into the desktop layer
-  (`set_type(DESKTOP)`), which stays under focused and fullscreen windows, and clears "above".
+- Wayland has no "below" state: on GNOME 48+ the extension moves the overlay feed into the desktop
+  layer (`set_type(DESKTOP)`), which stays under focused and fullscreen windows, and clears "above".
+  GNOME 45–47 have no `set_type`: there the feed is lowered, and lowered again whenever it is raised
+  (as Ubuntu's desktop-icons extension keeps its window down).
 - Leaving fullscreen is asynchronous on Wayland, so `MoveResize` re-places the window when its size
   changes; it also keeps it inside the work area. mpv gets `--keepaspect-window=no` there, since a
   Wayland client picks its own size, and stays a Wayland client (in X11 mode it is forced to X11).

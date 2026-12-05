@@ -54,9 +54,16 @@ windows() { ext Windows | jq -r '.data[0]'; }
 win() { windows | jq -r --arg t "$1" "[.[] | select(.title == \$t)][0] | $2"; }
 opacity_of() { win "$1" '.opacity * 100 | round'; }
 geo_of() { win "$1" '"\(.x),\(.y),\(.w),\(.h)"'; }
+# feed_lowest: the feed is below every app window (GNOME 48+ puts it in the desktop layer; older
+# GNOME keeps it at the bottom of the normal layer).
+feed_lowest() {
+    windows | jq -e '([.[] | select(.title == "PERISCOPE-VIEW")][0]) as $f |
+        [.[] | select(.title != "PERISCOPE-VIEW" and (.types[0] == "NORMAL" or .types[0] == "DIALOG"))] |
+        all(.layer > $f.layer or (.layer == $f.layer and .stack > $f.stack))' >/dev/null
+}
 receiving() { view status | grep -q "receiving"; }
 export OBJ IFACE
-export -f ext windows win opacity_of geo_of  # for the `bash -c` checks below
+export -f ext windows win opacity_of geo_of feed_lowest  # for the `bash -c` checks below
 MPV_RE='^[^ ]*mpv .*srt://0[.]0[.]0[.]0:9139[?]'   # resolved path; this test's port, not a real viewer here
 FF_RE='^[^ ]*ffmpeg .*service_name=periscope'
 export MPV_RE FF_RE
@@ -111,7 +118,7 @@ wait_for 5 bash -c 'ext MoveResize uiiii "$(win right1 .id)" 2000 100 300 200; s
 view mode overlay >/dev/null; sleep 1
 wait_for 5 bash -c "[[ \$(opacity_of app1) == 80 ]]" && ok "window on the feed at 0.80" || fail "app1 opacity $(opacity_of app1)"
 [[ "$(opacity_of right1)" == 100 ]] && ok "window on the other monitor not faded" || fail "right1 opacity $(opacity_of right1)"
-[[ "$(win PERISCOPE-VIEW .layer)" == 0 ]] && ok "feed kept in the desktop layer" || fail "feed layer $(win PERISCOPE-VIEW .layer)"
+feed_lowest && ok "feed kept below every window" || fail "feed layer $(win PERISCOPE-VIEW .layer), stack $(win PERISCOPE-VIEW .stack)"
 [[ "$(geo_of PERISCOPE-VIEW)" == "0,0,1920,1080" ]] && ok "feed fullscreen on monitor 0" || fail "feed geometry $(geo_of PERISCOPE-VIEW)"
 [[ "$(view peek)" == "peek on: opacity 0.12, 1 window(s) at 0.12" ]] && ok "peek fades and counts" || fail "peek"
 [[ "$(opacity_of app1)" == 12 ]] && ok "peek opacity applied" || fail "peek opacity $(opacity_of app1)"
@@ -151,11 +158,11 @@ view mode pip >/dev/null
 wait_for 4 bash -c "[[ \$(win PERISCOPE-VIEW .w) == 480 && \$(win PERISCOPE-VIEW '.x + .w') == 1888 && \$(win PERISCOPE-VIEW .layer) -gt 2 ]]" \
     && ok "pip: small, bottom-right, above ($(geo_of PERISCOPE-VIEW))" || fail "pip: $(geo_of PERISCOPE-VIEW) layer $(win PERISCOPE-VIEW .layer)"
 view mode overlay >/dev/null
-wait_for 4 bash -c "[[ \$(geo_of PERISCOPE-VIEW) == 0,0,1920,1080 && \$(win PERISCOPE-VIEW .layer) == 0 ]]" \
+wait_for 4 bash -c "[[ \$(geo_of PERISCOPE-VIEW) == 0,0,1920,1080 ]] && feed_lowest" \
     && ok "back to overlay: fullscreen, below" || fail "overlay again: $(geo_of PERISCOPE-VIEW) layer $(win PERISCOPE-VIEW .layer)"
 GDK_BACKEND=wayland zenity --info --title=raised --text=raised >/dev/null 2>&1 &
 wait_for 5 bash -c "[[ \$(win raised .id) != null ]]"
-check "focusing the feed keeps it below" bash -c "[[ \$(win PERISCOPE-VIEW .layer) == 0 ]]"
+check "a new window keeps the feed below" feed_lowest
 
 echo "== stop"
 wait_for 3 bash -c "[[ \$(opacity_of app1) == 80 ]]"

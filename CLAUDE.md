@@ -91,7 +91,8 @@ internal/gnome          GNOME Wayland backend (ADR 0002): periscope's Shell exte
                         45-50) exports com.github.crl_sdn_vpz.Periscope on gnome-shell's connection with the desk
                         primitives (Windows/Monitors JSON, SetOpacity, SetState, MoveResize, WindowsChanged); Go
                         calls it with `busctl --user --json`, watches it with `gdbus monitor`. Ids = mutter id mod 2^32.
-                        "below" = set_type(DESKTOP) (Wayland has no below state; also clears "above"); MoveResize
+                        "below" = set_type(DESKTOP) on GNOME 48+, else lower() + re-lower on 'raised' (GNOME 46 has
+                        no set_type; CI runs 46); it also clears "above". MoveResize
                         fits the work area and re-places on size-changed (unfullscreen is async). desk_unix caches
                         the last window list for WindowInfo/HasOpacity/KeepBelow (no extra call per second).
                         `periscope extension install|remove|status`; new extension code loads only at next login.

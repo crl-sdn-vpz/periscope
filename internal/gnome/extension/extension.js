@@ -244,15 +244,29 @@ class Service {
         return w;
     }
 
-    // Wayland has no "keep below" state, but the desktop layer is below every normal window, focused
-    // or fullscreen. The real type comes back with _unbelow (or when the extension is disabled).
+    // Wayland has no "keep below" state. GNOME 48+ can move the window into the desktop layer, which
+    // stays under every normal window, focused or fullscreen; the real type comes back with _unbelow
+    // (or when the extension is disabled). Older GNOME has no set_type: the window is lowered, and
+    // lowered again each time something raises it (clicking it, for one).
     _makeBelow(w) {
         w.unmake_above(); // "above" (from pip or full) would beat the desktop layer
         if (!this._below.has(w)) {
             const type = w.get_window_type();
-            const unmanaged = w.connect('unmanaged', () => this._below.delete(w));
-            this._below.set(w, {type, typeName: TYPES.get(type) ?? 'NORMAL', unmanaged});
-            w.set_type(Meta.WindowType.DESKTOP);
+            const entry = {type, typeName: TYPES.get(type) ?? 'NORMAL', ids: []};
+            entry.ids.push(w.connect('unmanaged', () => this._below.delete(w)));
+            if (typeof w.set_type === 'function') {
+                w.set_type(Meta.WindowType.DESKTOP);
+                entry.typed = true;
+            } else {
+                entry.ids.push(w.connect('raised', () => {
+                    GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                        if (this._below.has(w))
+                            w.lower();
+                        return GLib.SOURCE_REMOVE;
+                    });
+                }));
+            }
+            this._below.set(w, entry);
         }
         w.lower();
     }
@@ -262,8 +276,10 @@ class Service {
         if (!b)
             return;
         this._below.delete(w);
-        w.disconnect(b.unmanaged);
-        w.set_type(b.type);
+        for (const id of b.ids)
+            w.disconnect(id);
+        if (b.typed)
+            w.set_type(b.type);
     }
 
     _cancelPending() {
