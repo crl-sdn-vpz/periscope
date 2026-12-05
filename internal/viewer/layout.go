@@ -193,8 +193,10 @@ func (v *viewer) applyMode(mode string) (string, error) {
 			}
 			return "mode: overlay" + where + fadedNote(n, v.cfg.OverlayOpacity, mon), nil
 		}
+		// "above" on the window too: mpv's ontop does it on X11 and Windows, but Wayland has no such
+		// request, so on GNOME only the window state keeps the feed over everything.
 		if err := errors.Join(desk.SetState(id, "remove", "below"), v.mpv.Set("fullscreen", true),
-			v.mpv.Set("ontop", true)); err != nil {
+			v.mpv.Set("ontop", true), desk.SetState(id, "add", "above")); err != nil {
 			return "", err
 		}
 		if _, err := v.applyOpacity(1); err != nil {
@@ -230,9 +232,10 @@ func (v *viewer) applyMode(mode string) (string, error) {
 		if err := errors.Join(v.mpv.Set("ontop", false), v.mpv.Set("fullscreen", false), v.mpv.Set("border", false)); err != nil {
 			return "", err
 		}
-		// wmctrl changes at most two state flags per call.
+		// wmctrl changes at most two state flags per call. "above" too, after pip or full: mpv's
+		// ontop clears it everywhere but on Wayland.
 		if err := errors.Join(desk.SetState(id, "remove", "below", "fullscreen"),
-			desk.SetState(id, "remove", "maximized_vert", "maximized_horz")); err != nil {
+			desk.SetState(id, "remove", "maximized_vert", "maximized_horz"), desk.SetState(id, "remove", "above")); err != nil {
 			return "", err
 		}
 		r := mon.Rect
@@ -449,7 +452,10 @@ func (v *viewer) applyOpacity(o float64) (int, error) {
 			continue
 		}
 		n++
-		if cur, ok := v.faded[w.ID]; !ok || math.Abs(cur-want) > 0.001 {
+		// Where the desktop reports opacity (GNOME), a drift counts too: the shell resets a window's
+		// opacity at the end of its own animations (unminimize, for one).
+		cur, ok := v.faded[w.ID]
+		if !ok || math.Abs(cur-want) > 0.001 || (w.Opacity > 0 && math.Abs(w.Opacity-want) > 0.01) {
 			if err := desk.SetOpacity(w.ID, want); err != nil {
 				errs = append(errs, err)
 				continue

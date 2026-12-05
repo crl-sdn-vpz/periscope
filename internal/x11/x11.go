@@ -14,10 +14,15 @@ import (
 	"strings"
 )
 
-// Available reports why window control can't work in this session, or nil if it can.
+// Wayland reports whether this is a Wayland session, where X11 tools see only XWayland windows.
+func Wayland() bool {
+	return os.Getenv("XDG_SESSION_TYPE") == "wayland" || (os.Getenv("WAYLAND_DISPLAY") != "" && os.Getenv("DISPLAY") == "")
+}
+
+// Available reports why X11 window control can't work in this session, or nil if it can.
 func Available() error {
-	if os.Getenv("XDG_SESSION_TYPE") == "wayland" || (os.Getenv("WAYLAND_DISPLAY") != "" && os.Getenv("DISPLAY") == "") {
-		return errors.New("window opacity and placement need an X11 session (see README > Wayland)")
+	if Wayland() {
+		return errors.New("this is a Wayland session: X11 tools can't place or fade its windows (see README > Wayland)")
 	}
 	if os.Getenv("DISPLAY") == "" {
 		return errors.New("no X11 display (DISPLAY is empty)")
@@ -37,6 +42,9 @@ type Window struct {
 	// on a non-primary monitor there by default), so it says nothing about the window's kind
 	Rect  Rect
 	Title string // whitespace collapsed
+	// Opacity is the window's current opacity where the desktop reports it with the list (GNOME
+	// Wayland); 0 = not reported (X11, Windows: periscope tracks what it set instead).
+	Opacity float64
 }
 
 func run(name string, args ...string) (string, error) {

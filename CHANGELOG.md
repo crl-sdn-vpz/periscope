@@ -24,6 +24,11 @@ the release notes on GitHub are this file's section for the version.
   corner of the chosen monitor, sized by `view.pip_size`; `mode pip` again moves it to the next corner.
 - **Region screenshots** (`periscope shot --region`, menu `g`, Super+Shift+R): drag a rectangle over
   the feed and get that part of the other screen at full resolution (`--region=WxH+X+Y` for scripts).
+- **GNOME on Wayland viewer** (Ubuntu 25.10+ / GNOME 49+, which no longer have an X11 session):
+  overlay, peek, split, full screen, picture-in-picture and monitor moves work again, through a small
+  GNOME Shell extension built into periscope. `periscope extension install | remove | status`; the
+  installer sets it up on GNOME Wayland and `uninstall` removes it. Log out and back in once after
+  the first install.
 - **Text from the screen** (`periscope shot --text`, with `--region`: menu `t`, Super+Shift+T): OCR
   with tesseract, text to the clipboard. Language: `view.ocr_lang`.
 
@@ -31,6 +36,9 @@ the release notes on GitHub are this file's section for the version.
 - Where both an X11 and a Wayland display exist (WSLg, nested sessions), mpv opened its window on
   Wayland, out of periscope's X11 window control. It is now always an X11 window in X11 mode.
 - The viewer allows 30 s (was 10–15 s) for its first start, when mpv may rebuild its font cache.
+- `periscope screens` explains why window control is off instead of failing on the missing tool.
+- `full` mode stays above other windows where mpv's own "ontop" has no effect (Wayland), and `split`
+  no longer keeps the "above" state a previous `pip` or `full` left.
 
 ### Changed
 - Sending from a Wayland session is refused with a clear message (x11grab would send a mostly

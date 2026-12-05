@@ -8,8 +8,10 @@ The Linux viewer builds the release files from a checkout and serves them on you
 machines then install through the same installers a release uses. Any v0.2 viewer or sender
 is stopped and replaced automatically.
 
-**You need:** both machines on the same network; Linux in an **X11/Xorg session**; Windows 10 21H2+
-or 11 with winget (it installs ffmpeg if missing).
+**You need:** both machines on the same network; Linux in an X11 session or GNOME on Wayland; Windows
+10 21H2+ or 11 with winget (it installs ffmpeg if missing). On GNOME Wayland the installer adds
+periscope's GNOME Shell extension: the first time, log out and back in, then `periscope stop` and
+`periscope view` (`periscope extension status` should say `running   : yes`).
 
 **1. Linux viewer:** install the build tools once, then start the test:
 ```bash
@@ -105,6 +107,6 @@ Get-Content "$p\viewer.log" -Tail 30; Get-Content "$p\mpv.log" -Tail 30   # Wind
 | Windows Defender / SmartScreen flags `periscope.exe` | The preview build is unsigned. Allow it, or build it yourself on Windows with `go build ./cmd/periscope`. |
 | `sender.log` shows `ddagrab` / `No such filter` | Old ffmpeg: `winget upgrade Gyan.FFmpeg`, or `periscope.exe config set send.capture gdigrab`. |
 | Linux stays on `waiting for the sender` | UDP 9000 is blocked on Linux (`sudo ufw allow 9000/udp`), or the sender points at another IP (`periscope.exe config get send.target_host`). |
-| Overlay/split do nothing | You're on Wayland. Log into the Xorg session. |
+| Overlay/split do nothing | `periscope status` says why window control is off. On GNOME Wayland: `periscope extension install`, log out and back in, restart the viewer. Other Wayland desktops aren't supported for window control yet. |
 | Windows stay translucent after stopping | `periscope stop` (works without a running viewer). If it persists, send the output of `periscope windows` (start the viewer first) |
 | Opacity/peek seem to do nothing | Run `periscope windows`: it lists every window and whether it is faded, solid (on another monitor) or skipped (and why). Fading only touches windows centered on the feed's monitor, in overlay mode. Terminals in `view.overlay_exclude` (kitty, Alacritty, wezterm) keep their own transparency. |

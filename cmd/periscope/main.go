@@ -27,6 +27,7 @@ import (
 	"github.com/crl-sdn-vpz/periscope/internal/config"
 	"github.com/crl-sdn-vpz/periscope/internal/control"
 	"github.com/crl-sdn-vpz/periscope/internal/desk"
+	"github.com/crl-sdn-vpz/periscope/internal/gnome"
 	"github.com/crl-sdn-vpz/periscope/internal/menu"
 	"github.com/crl-sdn-vpz/periscope/internal/paths"
 	"github.com/crl-sdn-vpz/periscope/internal/proc"
@@ -65,6 +66,7 @@ On the device watching:
   periscope pair                  print the one-line install command for the sending device
   periscope logs [view|mpv|send|ffmpeg] [-n N] [-f]   show (or follow) a log
   periscope bind-gnome [--send]   register GNOME hotkeys: viewer Super+Shift+V/S/A/R/T/P/M/O/N; --send: Super+Shift+B
+  periscope extension [install|remove|status]   GNOME Wayland: the Shell extension that places and fades windows
 
 Setup:
   periscope config init [--target-host H] [--port N] [--passphrase P]
@@ -150,6 +152,8 @@ func run(ctx context.Context, args []string) (string, error) {
 		return cmdConfig(rest)
 	case "bind-gnome":
 		return cmdBindGnome(rest)
+	case "extension":
+		return cmdExtension(rest)
 	case "logs":
 		return cmdLogs(ctx, rest)
 	case "uninstall":
@@ -487,6 +491,9 @@ func cmdToggle(ctx context.Context) (string, error) {
 }
 
 func cmdScreens() (string, error) {
+	if err := desk.Available(); err != nil {
+		return "", fmt.Errorf("list monitors: %w", err)
+	}
 	ms, err := desk.Monitors()
 	if err != nil {
 		return "", fmt.Errorf("list monitors: %w", err)
@@ -804,6 +811,30 @@ func cmdMenu() error {
 	}
 	status := func() string { return ui.Status(ui.Out, cmdStatus()) }
 	return menu.Run("periscope "+version, "viewer · see another screen through your windows", items, status, 2*time.Second)
+}
+
+// ---- GNOME Shell extension (window control on Wayland) ---------------------------
+
+func cmdExtension(args []string) (string, error) {
+	sub := "status"
+	if len(args) > 0 {
+		sub = args[0]
+	}
+	if len(args) > 1 {
+		return "", errors.New("usage: periscope extension [install|remove|status]")
+	}
+	switch sub {
+	case "install":
+		if runtime.GOOS != "linux" {
+			return "", errors.New("the GNOME extension is for Linux viewers")
+		}
+		return gnome.Install()
+	case "remove", "uninstall":
+		return gnome.Remove()
+	case "status":
+		return gnome.Status().String(), nil
+	}
+	return "", fmt.Errorf("unknown extension command %q (install | remove | status)", sub)
 }
 
 // ---- GNOME hotkeys ----------------------------------------------------------------

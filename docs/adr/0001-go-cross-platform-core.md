@@ -33,7 +33,7 @@ Decision:
   - `Windows` handles placement, below/on-top and opacity of other windows. X11: EWMH, first by running
     `wmctrl`/`xprop` as today, later over the X protocol. Windows: `SetLayeredWindowAttributes` on other
     top-level windows. macOS: other apps' opacity can't be set, so only split/full there.
-    Wayland: compositor extensions (GNOME/KDE), as in the README.
+    Wayland: compositor extensions (GNOME/KDE), as in the README. (GNOME: done, see ADR 0002.)
 - **Control:**
   - *Local:* `periscope view` serves a control socket (Unix socket, or a named pipe on Windows). The
     CLI, the menu and hotkeys are all clients of it, which replaces the pid/mode/opacity/peek files

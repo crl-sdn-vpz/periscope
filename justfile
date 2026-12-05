@@ -21,12 +21,13 @@ test:
 lint:
     test -z "$(gofmt -l .)" || { gofmt -l .; echo "run: gofmt -w ."; exit 1; }
     for os in linux windows darwin; do GOOS=$os go vet ./...; done
-    shellcheck -S warning linux/d1 linux/install.sh install/install.sh scripts/test-pair.sh scripts/make-icons.sh scripts/make-screenshots.sh tests/installers.sh tests/e2e-xvfb.sh tests/e2e-go-xvfb.sh
+    shellcheck -S warning linux/d1 linux/install.sh install/install.sh scripts/test-pair.sh scripts/make-icons.sh scripts/make-screenshots.sh tests/installers.sh tests/e2e-xvfb.sh tests/e2e-go-xvfb.sh tests/e2e-gnome-wayland.sh
 
-# End-to-end tests on a virtual X display (deps: see README > Development)
+# End-to-end tests on a virtual X display and a headless GNOME Shell (deps: see README > Development)
 e2e:
     tests/e2e-xvfb.sh
     tests/e2e-go-xvfb.sh
+    tests/e2e-gnome-wayland.sh
     tests/installers.sh
 
 # Known vulnerabilities in the code and the Go toolchain (govulncheck)

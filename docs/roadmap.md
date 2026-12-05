@@ -39,6 +39,8 @@ packages, audio. Small ones first; each grouped with the phase it belongs with.
 - [x] Start menu entries, menu, `uninstall`, toast notifications. Hotkeys moved to phase 5 (one shortcut system)
 - [x] Installer `-Role view`: UAC once for an inbound UDP rule for mpv, local subnet only (D4)
 - [x] CI: Windows viewer e2e on the runner (tests/windows-viewer.ps1: sender → viewer on one machine)
+- [x] Unplanned, Ubuntu 26.04 dropped X11: GNOME Wayland viewer window control through a GNOME Shell
+      extension (`internal/gnome`, behind `internal/desk`; ADR 0002), e2e on a headless GNOME Shell
 - [ ] Hardware test on a real Windows viewer (docs/hardware-test.md: Windows viewer)
 - [ ] Release v0.4.0
 
@@ -85,4 +87,5 @@ packages, audio. Small ones first; each grouped with the phase it belongs with.
 
 ## Parked
 - Privacy blackout on the sender · record / instant replay · stats overlay and quality presets ·
-  lossless snapshots · Wayland capture and overlay
+  lossless snapshots · Wayland capture (sending) · overlay on Wayland desktops other than GNOME ·
+  region selection on Wayland

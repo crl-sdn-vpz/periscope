@@ -25,6 +25,7 @@ that picture, the shared passphrase, and the two computers themselves.
 | **Decoding untrusted data** | mpv runs with `--no-config --load-scripts=no --ytdl=no`, so your personal mpv settings and scripts don't run inside the process that decodes network video. |
 | **Screenshots** | Saved at mode 0600 (new screenshot folders are 0700). |
 | **Downloads** | The installers download over HTTPS from GitHub Releases and check the binary and the icons against the release's `SHA256SUMS` before installing. |
+| **GNOME extension (Wayland viewers)** | Installed into your own extensions folder only, from a copy built into the binary (nothing downloaded). Its D-Bus interface does six fixed things: list windows and monitors, set a window's opacity, set window states (below, above, fullscreen, maximized), move/resize a window, report its version. No code evaluation, no input injection, no screen capture. Disabling or removing it makes every window it faded solid again. |
 | **Uninstall** | It only deletes absolute paths it owns: folders named `periscope`, or the exact config file `PERISCOPE_CONFIG` names, never the folder around it. With `HOME`/`LOCALAPPDATA` unset it refuses to run. |
 | **Builds** | A supported Go toolchain (see `go.mod`), two dependencies (`golang.org/x/sys`, `golang.org/x/term`), `govulncheck` in CI. |
 
@@ -48,5 +49,9 @@ that picture, the shared passphrase, and the two computers themselves.
   computers you own or have permission to watch.
 - **`just test-pair` (a development tool) serves the build over plain HTTP** on your LAN. An
   attacker on the same network could swap the download. Use it on networks you trust.
+- **The GNOME extension's interface is open to any unsandboxed program running as you**, like
+  the rest of your session bus: such a program could list your window titles or fade and move your
+  windows. It can't read window contents through it. Flatpak apps can't reach it unless granted
+  session-bus access. `periscope extension remove` takes it away.
 - The local control sockets trust any process running as your user. That's the usual boundary:
   such a process could already read your files.
