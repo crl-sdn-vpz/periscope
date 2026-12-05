@@ -120,9 +120,11 @@ wait_for 5 bash -c "[[ \$(opacity_of app1) == 80 ]]" && ok "window on the feed a
 [[ "$(opacity_of right1)" == 100 ]] && ok "window on the other monitor not faded" || fail "right1 opacity $(opacity_of right1)"
 feed_lowest && ok "feed kept below every window" || fail "feed layer $(win PERISCOPE-VIEW .layer), stack $(win PERISCOPE-VIEW .stack)"
 [[ "$(geo_of PERISCOPE-VIEW)" == "0,0,1920,1080" ]] && ok "feed fullscreen on monitor 0" || fail "feed geometry $(geo_of PERISCOPE-VIEW)"
-[[ "$(view peek)" == "peek on: opacity 0.12, 1 window(s) at 0.12" ]] && ok "peek fades and counts" || fail "peek"
+out=$(view peek)
+[[ "$out" == "peek on: opacity 0.12, 1 window(s) at 0.12" ]] && ok "peek fades and counts" || fail "peek: $out"$'\n'"$(view windows)"
 [[ "$(opacity_of app1)" == 12 ]] && ok "peek opacity applied" || fail "peek opacity $(opacity_of app1)"
-[[ "$(view peek)" == "peek off: opacity 0.80, 1 window(s) at 0.80" ]] && ok "peek restores" || fail "peek restore"
+out=$(view peek)
+[[ "$out" == "peek off: opacity 0.80, 1 window(s) at 0.80" ]] && ok "peek restores" || fail "peek restore: $out"
 GDK_BACKEND=wayland zenity --info --title=app2 --text=app2 >/dev/null 2>&1 &
 wait_for 5 bash -c "[[ \$(opacity_of app2) == 80 ]]" && ok "new window auto-faded" || fail "app2 opacity $(opacity_of app2)"
 ext SetOpacity ud "$(win app2 .id)" 1 >/dev/null  # what GNOME's own animations do to a window
