@@ -188,5 +188,10 @@ check "files gone"                      test ! -e "$XDG_DATA_HOME/gnome-shell/ex
 pkill -f '^zenity' 2>/dev/null
 kill "$SHELL_PID" 2>/dev/null; wait "$SHELL_PID" 2>/dev/null
 echo
-if (( fails == 0 )); then echo "ALL PASSED"; else echo "$fails FAILED (logs: $STATE, $TMP/gnome-shell.log)"; fi
+if (( fails == 0 )); then echo "ALL PASSED"; else
+    echo "$fails FAILED (logs: $STATE, $TMP/gnome-shell.log)"
+    echo "-- gnome-shell $(gnome-shell --version 2>/dev/null): errors and warnings"
+    grep -E "JS ERROR|JS WARNING|Exception|TypeError|periscope" "$TMP/gnome-shell.log" | grep -v dbus-daemon | tail -40
+    echo "-- viewer.log"; tail -20 "$STATE/viewer.log" 2>/dev/null
+fi
 exit $(( fails > 0 ))

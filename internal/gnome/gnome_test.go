@@ -3,6 +3,7 @@ package gnome
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
@@ -76,7 +77,7 @@ func TestDirStaysOurs(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", "relative/path") // ignored: not absolute
 	t.Setenv("HOME", t.TempDir())
 	dir, err := Dir()
-	if err != nil || !strings.HasSuffix(dir, "/.local/share/gnome-shell/extensions/"+UUID) || dir[0] != '/' {
+	if err != nil || !strings.HasSuffix(filepath.ToSlash(dir), "/.local/share/gnome-shell/extensions/"+UUID) || !filepath.IsAbs(dir) {
 		t.Fatalf("Dir() = %q, %v", dir, err)
 	}
 	_ = os.Remove(dir)
